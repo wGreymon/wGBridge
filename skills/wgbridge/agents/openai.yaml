@@ -1,0 +1,4 @@
+interface:
+  display_name: "wGBridge"
+  short_description: "接入飞书话题，配置多智能体派单、执行、验收与结果汇总"
+  default_prompt: "请使用 $wgbridge 为我的 Agent 配置飞书话题协作，先在离线环境验证任务路由。"

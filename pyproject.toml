@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wgbridge"
+version = "0.1.0"
+description = "A topic-based manager and worker scheduler for Feishu agents"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+wgbridge = "wgbridge.cli:main"
+wgbridge-proxy = "wgbridge.proxy:main"
+
+[tool.setuptools]
+packages = ["wgbridge"]

@@ -1,0 +1,165 @@
+"""Local SQLite state. No transaction stays open while an agent runs."""
+from contextlib import contextmanager
+import sqlite3
+import time
+
+from . import BridgeError
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS topics (
+    id INTEGER PRIMARY KEY, project TEXT NOT NULL, name TEXT NOT NULL,
+    profile TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT NOT NULL,
+    anchor TEXT NOT NULL, fingerprint TEXT NOT NULL, session TEXT,
+    token TEXT, expires REAL,
+    UNIQUE(project,name), UNIQUE(profile,chat,thread), UNIQUE(profile,session)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY, topic INTEGER NOT NULL REFERENCES topics(id),
+    task TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'queued'
+        CHECK(state IN ('queued','running','review','done','failed')),
+    result TEXT NOT NULL DEFAULT '', attempt INTEGER NOT NULL DEFAULT 0,
+    created TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS task_queue ON tasks(topic,state);
+CREATE TABLE IF NOT EXISTS receipts (
+    profile TEXT NOT NULL, chat TEXT NOT NULL, message TEXT NOT NULL, thread TEXT NOT NULL,
+    reply TEXT, PRIMARY KEY(profile,chat,message)
+);
+CREATE TABLE IF NOT EXISTS attempts (
+    task INTEGER NOT NULL REFERENCES tasks(id), number INTEGER NOT NULL,
+    state TEXT NOT NULL, result TEXT NOT NULL, finished TEXT DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(task,number)
+);
+"""
+
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, timeout=10, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.executescript(SCHEMA)
+
+    def close(self):
+        self.db.close()
+
+    def query(self, sql, *args):
+        return self.db.execute(sql, args)
+
+    def one(self, sql, *args):
+        return self.query(sql, *args).fetchone()
+
+    @contextmanager
+    def write(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def expire(self):
+        # A crashed process may already have changed files. Never replay automatically.
+        with self.write():
+            now = time.time()
+            for row in self.query("SELECT id FROM topics WHERE expires<=?", now).fetchall():
+                for job in self.query("SELECT * FROM tasks WHERE topic=? AND state='running'",
+                                      row["id"]).fetchall():
+                    self.finish(job, "failed", "执行中断或超时，请核对产物后重试")
+                self.query("UPDATE topics SET token=NULL,expires=NULL WHERE id=?", row["id"])
+
+    def bind(self, profile, event, project, name):
+        route = (profile.name, event.chat, event.thread)
+        current = self.topic(*route)
+        if current:
+            if current["project"] != project or current["name"] != name:
+                raise BridgeError("此话题已绑定其他角色或项目")
+            self.check(current, profile)
+            self.query("UPDATE topics SET anchor=? WHERE id=?", event.message, current["id"])
+            return
+        if self.one("SELECT id FROM topics WHERE project=? AND name=?", project, name):
+            raise BridgeError("该项目的角色名已被另一个话题使用")
+        self.query("""INSERT INTO topics(project,name,profile,chat,thread,anchor,fingerprint)
+                      VALUES(?,?,?,?,?,?,?)""",
+                   project, name, *route, event.message, profile.agent.fingerprint)
+
+    def topic(self, profile, chat, thread):
+        return self.one("SELECT * FROM topics WHERE profile=? AND chat=? AND thread=?",
+                        profile, chat, thread)
+
+    @staticmethod
+    def check(topic, profile):
+        if (topic["profile"] != profile.name or profile.chats.get(topic["chat"]) != topic["project"]
+                or topic["fingerprint"] != profile.agent.fingerprint):
+            raise BridgeError("话题绑定与当前 profile、项目或 Agent 配置不符")
+
+    def workers(self, project):
+        return {r["name"]: r["id"] for r in self.query(
+            "SELECT * FROM topics WHERE project=? AND name<>'manager' ORDER BY name", project)}
+
+    def enqueue(self, project, assignments):
+        if not isinstance(assignments, list) or not 1 <= len(assignments) <= 16:
+            raise BridgeError("每次需要分配 1–16 个任务")
+        workers = self.workers(project)
+        ids = []
+        for item in assignments:
+            if not isinstance(item, dict) or set(item) != {"worker", "task"}:
+                raise BridgeError("计划必须由 worker 和 task 组成")
+            name, task = item["worker"], item["task"]
+            if not isinstance(name, str) or name not in workers:
+                raise BridgeError("目标 Worker 尚未在该项目注册")
+            if not isinstance(task, str) or not task.strip() or len(task) > 8000:
+                raise BridgeError("任务需包含 1–8000 个字符")
+            ids.append(self.query("INSERT INTO tasks(topic,task) VALUES(?,?)",
+                                  workers[name], task.strip()).lastrowid)
+        return ids
+
+    def jobs(self, project, name="manager", number=None, *, queued_for=None, limit=30):
+        sql = """SELECT t.*,p.name AS worker,p.profile,p.chat,p.project
+                 FROM tasks t JOIN topics p ON t.topic=p.id WHERE p.project=?"""
+        args = [project]
+        if name != "manager":
+            sql += " AND p.name=?"
+            args.append(name)
+        if number is not None:
+            sql += " AND t.id=?"
+            args.append(number)
+        if queued_for:
+            sql += " AND p.profile=? AND t.state='queued' ORDER BY t.id"
+            args.append(queued_for)
+        else:
+            sql += " ORDER BY t.id DESC"
+        return self.query(sql + " LIMIT ?", *args, limit).fetchall()
+
+    def review(self, project, number, action):
+        rows = self.jobs(project, number=number)
+        if not rows:
+            raise BridgeError("本项目找不到该任务")
+        state = rows[0]["state"]
+        if action == "accept" and state == "review":
+            self.query("UPDATE tasks SET state='done' WHERE id=?", number)
+        elif action == "retry" and state in ("failed", "review"):
+            self.query("UPDATE tasks SET state='queued',result='' WHERE id=?", number)
+        else:
+            raise BridgeError("当前任务状态不允许该操作")
+
+    def claim(self, topic, token, timeout):
+        if topic["token"]:
+            raise BridgeError("此话题已有运行中的任务")
+        self.query("UPDATE topics SET token=?,expires=? WHERE id=?",
+                   token, time.time() + timeout + 30, topic["id"])
+
+    def release(self, topic, token, session=None):
+        if session and self.one("SELECT id FROM topics WHERE profile=? AND session=? AND id<>?",
+                                topic["profile"], session, topic["id"]):
+            raise BridgeError("Agent 返回了其他话题正在使用的会话")
+        updated = self.query("""UPDATE topics SET token=NULL,expires=NULL,session=COALESCE(?,session)
+                                WHERE id=? AND token=?""", session, topic["id"], token)
+        if not updated.rowcount:
+            raise BridgeError("本次执行已过期，丢弃延迟返回的结果")
+
+    def finish(self, job, state, result):
+        self.query("UPDATE tasks SET state=?,result=? WHERE id=?", state, result, job["id"])
+        self.query("INSERT INTO attempts(task,number,state,result) VALUES(?,?,?,?)",
+                   job["id"], job["attempt"], state, result)

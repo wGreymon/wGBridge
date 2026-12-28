@@ -1,0 +1,24 @@
+{
+  "auto_run": false,
+  "agents": {
+    "sim": {"type": "mock"},
+    "coding": {
+      "type": "codex", "command": ["codex"], "cwd": "~/project",
+      "sandbox": "read-only", "timeout": 300
+    },
+    "custom": {
+      "type": "json", "command": ["python3", "/absolute/path/to/agent.py"],
+      "cwd": "~/project", "timeout": 300
+    }
+  },
+  "profiles": {
+    "first": {
+      "operators": ["ou_example"], "chats": {"oc_example": "sample"},
+      "agent": "sim", "fallback": ["codex"]
+    },
+    "second": {
+      "operators": ["ou_other_example"], "chats": {"oc_other_example": "sample"},
+      "agent": "sim", "fallback": ["codex"]
+    }
+  }
+}

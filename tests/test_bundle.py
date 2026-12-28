@@ -1,0 +1,35 @@
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+from scripts.build_skill import build
+
+
+class SkillTests(unittest.TestCase):
+    def test_portable_skill(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            bundle = build(path / "skill.zip")
+            with ZipFile(bundle) as archive:
+                self.assertIsNone(archive.testzip())
+                self.assertIn("wgbridge/SKILL.md", archive.namelist())
+                self.assertFalse(any(n.endswith(("/config.json", ".sqlite3", ".pyc"))
+                                     for n in archive.namelist()))
+                archive.extractall(path)
+                for binary in ("wgbridge", "wgbridge-proxy"):
+                    name = "wgbridge/scripts/bin/" + binary
+                    mode = archive.getinfo(name).external_attr >> 16
+                    self.assertTrue(mode & 0o100)
+                    (path / name).chmod(mode & 0o777)
+
+            def run(command, arg):
+                # Isolated interpreter: no checkout on sys.path and no installed package.
+                return subprocess.run([sys.executable, "-IS", path / "wgbridge/scripts/bin" / command,
+                                       arg], cwd=path, text=True, capture_output=True,
+                                      timeout=10, check=True).stdout
+
+            self.assertIn("wgbridge-proxy", run("wgbridge-proxy", "--version"))
+            self.assertEqual(run("wgbridge", "demo").count("[done]"), 2)
