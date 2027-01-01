@@ -6,6 +6,11 @@
 
 当前为 v0.2.0 开发版。已用模拟消息和 Agent 验证话题路由与工具调用。真实飞书群中的 Codex、Gemini 协作仍待验证。各阶段的交付目标见 [开发路线图](ROADMAP.md)。
 
+## 飞书 / Lark 上游项目
+
+- [lark-channel-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge) 负责接收飞书消息并调用本地 Agent，接入步骤见[中文指南](https://github.com/zarazhangrui/lark-coding-agent-bridge/blob/main/README.zh.md)。
+- [lark-cli（@larksuite/cli）](https://github.com/larksuite/cli) 用于调用飞书接口、回传任务结果。
+
 ## 先跑一个离线项目
 
 在本仓库根目录运行以下命令。demo 用临时数据库和模拟 Agent，不读取线上配置，不调用模型，不发送消息。
