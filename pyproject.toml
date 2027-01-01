@@ -16,6 +16,10 @@ wgbridge-proxy = "wgbridge.proxy:main"
 
 [tool.setuptools]
 packages = ["wgbridge"]
+license-files = ["THIRD_PARTY_NOTICES.md"]
 
 [tool.setuptools.dynamic]
 version = {attr = "wgbridge.__version__"}
+
+[tool.setuptools.package-data]
+wgbridge = ["channel/host.cjs", "channel/package.json", "channel/package-lock.json"]

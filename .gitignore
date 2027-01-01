@@ -8,3 +8,7 @@ dist/
 .wgbridge/
 config.json
 *.log
+node_modules/
+app.json
+workspace.json
+runtime.lock

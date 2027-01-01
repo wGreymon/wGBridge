@@ -1,31 +1,35 @@
 # wGBridge
 
-在飞书群里用一个 Manager 话题协调多个 Worker 话题。每个角色有自己的 Agent 会话。可以让同一机器人负责多个角色，也可以让同一台机器上的不同机器人共享任务队列。
+在飞书群内用管理话题分配任务，每个执行话题保留独立的 Agent 会话。v0.3 开发版可直接连接飞书，首次启动扫码创建一个专用机器人。已通过离线测试，真实飞书联调待验证。见[路线图](ROADMAP.md)。
 
-面向 Linux / WSL 和 Python 3.10+，运行时只依赖 Python 标准库。已有的 lark-channel-bridge 负责飞书连接、应用授权和群消息接收。wGBridge 通过可选的 Codex 协议代理处理协作指令和已绑定话题里的对话，无需建立第二条飞书长连接。
+## 快速开始
 
-当前为 v0.2.0 开发版。已用模拟消息和 Agent 验证话题路由与工具调用。真实飞书群中的 Codex、Gemini 协作仍待验证。各阶段的交付目标见 [开发路线图](ROADMAP.md)。
-
-## 飞书 / Lark 上游项目
-
-- [lark-channel-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge) 负责接收飞书消息并调用本地 Agent，接入步骤见[中文指南](https://github.com/zarazhangrui/lark-coding-agent-bridge/blob/main/README.zh.md)。
-- [lark-cli（@larksuite/cli）](https://github.com/larksuite/cli) 用于调用飞书接口、回传任务结果。
-
-## 安装与离线验证
-
-在 Linux / WSL 上准备好 curl 和带 SQLite 的 Python 3.10+。安装脚本将 `wgbridge` 和 `wgbridge-proxy` 放到 `~/.local/bin`，无需 sudo，不改动飞书上游服务。
+Linux / WSL 需要 curl、带 SQLite 的 Python 3.10+、Node.js 22.12+（含 npm）和已登录的 Codex CLI。在希望机器人工作的项目目录运行以下命令。
 
 ~~~bash
 curl -fsSL https://raw.githubusercontent.com/wGreymon/wGBridge/main/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
-wgbridge demo
+wgbridge start
 ~~~
 
-如果新终端找不到命令，请将上面的 `export` 行加入 shell 启动文件。更新时重跑 curl 命令。卸载用 `sh ~/.local/lib/wgbridge/install.sh --uninstall`，保留默认配置和数据库。
+首次启动会用 npm 在私有目录准备锁定版本的飞书 SDK，然后显示二维码。扫码完成应用创建，保持终端运行，把新机器人拉入**话题群**。每次发消息都用飞书的 @ 功能选中它。
 
-`wgbridge demo` 用临时数据库和模拟 Agent 演示两个机器人派单、执行和验收。看到两项任务都标记为 `[done]` 即验证通过。演示不读取线上配置，不调用模型，不发送消息。
+1. 在管理话题说「创建测试话题，检查安装步骤」。机器人登记当前管理话题，创建或复用已登记的「测试」话题，返回派单草案。
+2. 核对内容，在原话题说「确认派单 1」，编号以实际草案为准。执行完成后，管理话题收到摘要，测试话题收到结果。可在管理话题说「任务进度」或「验收 1」，验收使用任务号。
+3. 已有执行话题时，在该话题说「你负责测试」，然后在管理话题说「让 测试 检查安装步骤」。也可以先用「这里是管理话题」登记管理角色。查询「有哪些话题」只返回本项目登记的分工。
 
-## 飞书里的用法
+一体模式只接受应用所有者直接 @ 机器人的群话题纯文字。群内结果对群成员可见。每群一个项目，同一机器人下的项目共用本地工作目录，任务串行执行。创建话题需要能查询群类型并发消息，无法取得话题 ID 时可在对应话题内回复并手动指定角色。程序不会扫描群历史。仅在可信群和工作目录使用。
+
+- 默认只读。需要改项目文件时，从首次启动起使用 `wgbridge start --workspace-write`。按 Ctrl+C 停止，使用相同参数重启，首次工作目录会保留。用 `--home` 可为另一个独立机器人指定新的私有目录。
+- `wgbridge start --check` 会准备 SDK 并检查本地依赖，不扫码、不连接飞书、不验证模型登录。纯离线演示用 `wgbridge demo`，只需 Python 标准库。
+- 应用凭据、工作目录记录、SQLite 数据和 SDK 默认保存在 `~/.config/wgbridge/native/`。凭据文件为本地明文，权限 600。不要分享该目录或提交到 Git。更新时重跑 curl 命令。卸载用 `sh ~/.local/lib/wgbridge/install.sh --uninstall`，保留数据目录。
+- 首次启动即可新建应用。一体模式不读取已有 Bridge 的私有配置。需要沿用旧机器人、固定话题或多个 profile 时可使用下方兼容模式。两种模式使用独立数据库。
+
+## 上游与许可
+
+一体模式直接使用飞书 Channel SDK，接入设计参考 [lark-channel-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge)。兼容模式由上游接收消息，可通过 [lark-cli](https://github.com/larksuite/cli) 回传结果。见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
+
+## 兼容模式 · 飞书里的用法
 
 接入代理后，每次在目标群话题内用飞书的提及功能选中机器人，再发送一条消息。可以在多个话题提及同一个机器人。注册时在话题内回复，确保 Bridge 收到了 threadId。
 
@@ -68,7 +72,7 @@ wgbridge demo
 
 任务编号取自实际回执。状态通常依次为 queued → running → review → done。失败会进入 failed。任务失败、超时或进程中断后，先检查已有产物，再显式 retry 和 run。
 
-## 接入飞书
+## 兼容模式 · 接入已有 Bridge
 
 ### 1. 创建配置
 

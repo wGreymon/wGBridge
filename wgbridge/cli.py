@@ -24,6 +24,12 @@ def parser():
     cli.add_argument("--config", type=Path, default=config_path())
     sub = cli.add_subparsers(required=True, dest="cmd")
     sub.add_parser("demo", help="运行隔离的双 profile 模拟项目")
+    start = sub.add_parser("start", help="直接连接飞书，首次扫码创建独立机器人")
+    start.add_argument("--home", type=Path, default=Path("~/.config/wgbridge/native"),
+                       help="此机器人的独立数据目录")
+    start.add_argument("--cwd", type=Path, help="首次启动默认关联当前工作目录")
+    start.add_argument("--workspace-write", action="store_true", help="允许 Codex 写工作目录，默认只读")
+    start.add_argument("--check", action="store_true", help="准备并检查 SDK 和本地命令，不连接飞书")
     init = sub.add_parser("init", help="创建初始配置，默认 mock，已有文件不覆盖")
     init.add_argument("--profile", required=True)
     init.add_argument("--chat", required=True)
@@ -111,6 +117,9 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     try:
         path = args.config.expanduser().resolve()
+        if args.cmd == "start":
+            from .native import start
+            return start(args)
         if args.cmd == "demo":
             demo()
             return 0

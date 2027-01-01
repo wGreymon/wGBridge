@@ -9,6 +9,7 @@ def build(destination):
     files = {
         "SKILL.md": "skills/wgbridge/SKILL.md",
         "agents/openai.yaml": "skills/wgbridge/agents/openai.yaml",
+        "references/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
         "references/README.md": "README.md",
         "references/ROADMAP.md": "ROADMAP.md",
         "references/examples/config.example.json": "examples/config.example.json",
@@ -18,8 +19,11 @@ def build(destination):
         "scripts/bin/wgbridge-proxy": "bin/wgbridge-proxy",
     }
     for module in ("__init__", "__main__", "adapters", "cli", "config", "demo",
-                   "lark", "proxy", "router", "store"):
+                   "lark", "native", "proxy", "router", "store", "team"):
         files[f"scripts/wgbridge/{module}.py"] = f"wgbridge/{module}.py"
+
+    for asset in ("host.cjs", "package.json", "package-lock.json"):
+        files["scripts/wgbridge/channel/" + asset] = "wgbridge/channel/" + asset
 
     destination.parent.mkdir(exist_ok=True, parents=True)
     with ZipFile(destination, "w") as archive:

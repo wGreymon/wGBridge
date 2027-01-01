@@ -1,0 +1,10 @@
+{
+  "name": "wgbridge-channel",
+  "private": true,
+  "engines": { "node": ">=22.12" },
+  "dependencies": {
+    "@larksuite/channel": "0.6.1",
+    "@larksuiteoapi/node-sdk": "1.78.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}

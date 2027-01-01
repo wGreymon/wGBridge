@@ -36,11 +36,15 @@ target = prefix / "lib/wgbridge"
 commands = ("wgbridge", "wgbridge-proxy")
 links = {prefix / "bin" / name: target / "bin" / name for name in commands}
 modules = ("__init__", "__main__", "adapters", "cli", "config", "demo",
-           "lark", "proxy", "router", "store")
+           "lark", "native", "proxy", "router", "store", "team")
 files = [
     "install.sh",
     *(f"bin/{name}" for name in commands),
     *(f"wgbridge/{name}.py" for name in modules),
+    "THIRD_PARTY_NOTICES.md",
+    "wgbridge/channel/host.cjs",
+    "wgbridge/channel/package.json",
+    "wgbridge/channel/package-lock.json",
     "examples/agent.py",
     "examples/config.example.json",
     "examples/pilot.example.json",
@@ -136,7 +140,7 @@ def main():
                 link.unlink()
             raise
 
-    print(f"安装完成，运行 {prefix / 'bin/wgbridge'} demo 验证")
+    print(f"安装完成。在项目目录运行 {prefix / 'bin/wgbridge'} start 扫码接入，或用 demo 离线验证")
     if str(prefix / "bin") not in os.get_exec_path():
         print(f"请将 {prefix / 'bin'} 加入 PATH")
 
