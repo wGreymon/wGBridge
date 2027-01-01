@@ -1,5 +1,6 @@
 """Local SQLite state. No transaction stays open while an agent runs."""
 from contextlib import contextmanager
+import json
 import sqlite3
 import time
 
@@ -21,6 +22,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     created TEXT DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS task_queue ON tasks(topic,state);
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic INTEGER NOT NULL REFERENCES topics(id), sender TEXT NOT NULL,
+    assignments TEXT NOT NULL, expires REAL NOT NULL, UNIQUE(topic,sender)
+);
 CREATE TABLE IF NOT EXISTS receipts (
     profile TEXT NOT NULL, chat TEXT NOT NULL, message TEXT NOT NULL, thread TEXT NOT NULL,
     reply TEXT, PRIMARY KEY(profile,chat,message)
@@ -63,6 +69,7 @@ class Store:
         # A crashed process may already have changed files. Never replay automatically.
         with self.write():
             now = time.time()
+            self.query("DELETE FROM drafts WHERE expires<=?", now)
             for row in self.query("SELECT id FROM topics WHERE expires<=?", now).fetchall():
                 for job in self.query("SELECT * FROM tasks WHERE topic=? AND state='running'",
                                       row["id"]).fetchall():
@@ -98,11 +105,11 @@ class Store:
         return {r["name"]: r["id"] for r in self.query(
             "SELECT * FROM topics WHERE project=? AND name<>'manager' ORDER BY name", project)}
 
-    def enqueue(self, project, assignments):
+    def validated(self, project, assignments):
         if not isinstance(assignments, list) or not 1 <= len(assignments) <= 16:
             raise BridgeError("每次需要分配 1–16 个任务")
         workers = self.workers(project)
-        ids = []
+        items = []
         for item in assignments:
             if not isinstance(item, dict) or set(item) != {"worker", "task"}:
                 raise BridgeError("计划必须由 worker 和 task 组成")
@@ -111,8 +118,38 @@ class Store:
                 raise BridgeError("目标 Worker 尚未在该项目注册")
             if not isinstance(task, str) or not task.strip() or len(task) > 8000:
                 raise BridgeError("任务需包含 1–8000 个字符")
-            ids.append(self.query("INSERT INTO tasks(topic,task) VALUES(?,?)",
-                                  workers[name], task.strip()).lastrowid)
+            try:
+                task.encode("utf-8")
+            except UnicodeError as exc:
+                raise BridgeError("任务必须是有效的 UTF-8 文本") from exc
+            items.append((workers[name], task.strip()))
+        return items
+
+    def enqueue(self, project, assignments):
+        items = self.validated(project, assignments)
+        return [self.query("INSERT INTO tasks(topic,task) VALUES(?,?)", *item).lastrowid
+                for item in items]
+
+    def draft(self, topic, sender, assignments):
+        self.validated(topic["project"], assignments)
+        # Never truncate the text that the operator is about to authorize.
+        body = "\n".join(f'{a["worker"]} → {json.dumps(a["task"].strip(), ensure_ascii=False)}'
+                         for a in assignments)
+        if len(body) > 3000:
+            raise BridgeError("草案过长，请缩短任务描述或分批派单")
+        self.query("DELETE FROM drafts WHERE topic=? AND sender=?", topic["id"], sender)
+        key = self.query("INSERT INTO drafts(topic,sender,assignments,expires) VALUES(?,?,?,?)",
+                         topic["id"], sender, json.dumps(assignments), time.time() + 900).lastrowid
+        return f"派单草案 #{key}（尚未入队）\n{body}\n请在 15 分钟内在本话题 @ 我并发送「确认派单 {key}」"
+
+    def confirm(self, topic, sender, key):
+        # The caller holds the same write transaction for consumption and enqueue.
+        row = self.one("SELECT * FROM drafts WHERE id=? AND topic=? AND sender=? AND expires>?",
+                       key, topic["id"], sender, time.time())
+        if not row:
+            raise BridgeError("没有可确认的草案，请核对操作者、话题、编号和有效期")
+        ids = self.enqueue(topic["project"], json.loads(row["assignments"]))
+        self.query("DELETE FROM drafts WHERE id=?", key)
         return ids
 
     def jobs(self, project, name="manager", number=None, *, queued_for=None, limit=30):

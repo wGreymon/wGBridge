@@ -104,6 +104,66 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.send("status", thread="dev"), answer)
         self.assertIn("other", self.send("任务进度怎么样？", natural=True))
 
+    def test_confirmation_is_scoped_and_idempotent(self):
+        self.cfg.profiles["A"] = replace(self.profile, operators=("owner", "peer"))
+        draft = self.send("请让 dev 修改文档", natural=True, auto=True)
+        self.assertIn("确认派单 1", draft)
+        self.assertEqual(self.db.jobs("red"), [])
+        self.send("manager", chat="oc_2")
+        for params in ({"sender": "peer"}, {"thread": "dev"}, {"chat": "oc_2"}):
+            with self.assertRaises(BridgeError):
+                self.send("确认派单 1", natural=True, **params)
+        self.assertEqual(self.db.jobs("red"), [])
+        receipt = self.send("确认派单 1", natural=True, mid="om_yes")
+        self.assertEqual(self.send("确认派单 1", natural=True, mid="om_yes"), receipt)
+        self.assertRaises(BridgeError, self.send, "确认派单 1", natural=True)
+        self.assertEqual(len(self.db.jobs("red")), 1)
+        self.assertEqual(self.job()["state"], "queued")
+
+    def test_only_latest_unexpired_draft_can_be_accepted(self):
+        self.send("请让 dev 旧版", natural=True)
+        self.send("请让 dev 新版", natural=True)
+        self.assertRaises(BridgeError, self.send, "确认派单 1", natural=True)
+        self.db.query("UPDATE drafts SET expires=0")
+        self.assertRaises(BridgeError, self.send, "确认派单 2", natural=True)
+        self.assertIn("确认派单 3", self.send("请让 dev 最终版", natural=True))
+        self.assertEqual(self.db.jobs("red"), [])
+        self.send("确认派单 3", natural=True)
+        self.assertEqual(self.job()["task"], "最终版")
+
+    def test_untrusted_tool_calls_do_not_mutate_state(self):
+        assignments = [{"worker": "dev", "task": "x"}]
+        for thread, tool, args in (
+                ("dev", "propose", {"assignments": assignments}),
+                ("lead", "assign", {"assignments": assignments}),
+                ("lead", "propose", {"assignments": assignments, "sender": "peer"}),
+                ("lead", "propose", {"assignments": assignments + [{"worker": "bad", "task": "err"}]}),
+                ("lead", "status", {"id": True}),
+                ("lead", "status", {"project": "other"}),
+                ("lead", "confirm", {"id": 1})):
+            with self.subTest(thread=thread, tool=tool, args=args):
+                call = {"name": tool, "arguments": args}
+                with patch("wgbridge.router.invoke", return_value=Reply("sid", "", call)):
+                    self.assertIn("未完成", self.send("test", thread=thread, natural=True))
+                self.assertIsNone(self.db.topic("A", "oc_1", thread)["token"])
+                self.assertEqual(self.db.jobs("red"), [])
+                self.assertIsNone(self.db.one("SELECT * FROM drafts"))
+
+    def test_concurrent_confirmation_only_enqueues_once(self):
+        self.send("请让 dev 只创建一次", natural=True)
+
+        def confirm(i):
+            with closing(Store(self.cfg.db)) as db:
+                event = Event("oc_1", "lead", f"om_yes{i}", "owner", "确认派单 1", True)
+                try:
+                    return Router(db, self.profile).handle(event)
+                except BridgeError as exc:
+                    return str(exc)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(confirm, range(8)))
+        self.assertEqual(sum("[queued]" in reply for reply in results), 1)
+        self.assertEqual(len(self.db.jobs("red")), 1)
+
     def test_group_and_sender_isolation(self):
         self.send("assign dev 仅红组", auto=True)
         self.send("manager", chat="oc_2")

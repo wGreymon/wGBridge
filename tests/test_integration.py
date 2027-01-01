@@ -139,6 +139,29 @@ class ProcessTests(unittest.TestCase):
                                 text=True, capture_output=True, check=True)
         self.assertIn("示例收到提问 你好", result.stdout)
 
+    def test_json_tools_and_session_via_separate_processes(self):
+        fixture = self.base / "adapter.py"
+        fixture.write_text("""
+import json, sys
+r = json.load(sys.stdin)
+if r['message'] == 'dispatch':
+    assert r['session'] is None and r['workers'] == ['qa'] and 'propose' in r['tools']
+    call = {'name':'propose','arguments':{'assignments':[{'worker':'qa','task':'test'}]}}
+    print(json.dumps({'session':'shared','tool_call':call}))
+else:
+    assert r['session'] == 'shared'
+    print(json.dumps({'session':'shared','text':r['message']}))
+""")
+        self.agent = replace(self.agent, command=(sys.executable, str(fixture)))
+        self.write_cfg()
+        self.proxy(prompt("!wg manager"))
+        self.proxy(prompt("!wg worker qa", threadId="qa", messageIds=["om_w"]))
+        raw = mention("dispatch", messageIds=["om_d"])
+        self.assertIn("确认派单 1", self.proxy(raw))
+        self.assertIn("确认派单 1", self.proxy(raw))
+        self.assertIn("followup", self.proxy(prompt("!wg ask followup", messageIds=["om_f"])))
+        self.assertIn("[queued]", self.proxy(mention("确认派单 1", messageIds=["om_c"])))
+
     def test_codex_structured_reply_only_on_tool_enabled_turns(self):
         call = {"name": "status", "arguments": {"id": 1}}
         text = json.dumps({"tool_call": call})
@@ -148,7 +171,7 @@ class ProcessTests(unittest.TestCase):
         outputs = "\n".join(map(json.dumps, lines))
         agent = replace(self.agent, kind="codex", command=(sys.executable, "-c", f"print({outputs!r})"))
         self.assertEqual(invoke(agent, self.request).text, text)
-        req = dict(self.request, action="ask", message="progress", tools=chat_tools())
+        req = dict(self.request, action="ask", message="progress", tools=chat_tools(False))
         self.assertEqual(invoke(agent, req).tool_call, call)
 
     def test_json_agent_full_cycle_across_cli_processes(self):

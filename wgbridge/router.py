@@ -1,5 +1,6 @@
 """Manager commands and worker turns share the same queue and topic locks."""
 import json
+import re
 import uuid
 
 from . import BridgeError
@@ -11,6 +12,7 @@ HELP = """每个话题先选一个角色
 !wg worker 名字
 Manager 可用
 !wg assign 名字 任务
+确认派单 草案编号
 !wg plan 目标
 !wg summary
 !wg accept 编号
@@ -93,7 +95,7 @@ class Router:
             return f"Worker · {roster}\n{listing}"
         return listing
 
-    def apply_tool(self, topic, call):
+    def apply_tool(self, topic, sender, call):
         # Project, role, actor and destination always come from the authenticated turn.
         name, args = call.get("name"), call.get("arguments")
         if set(call) != {"name", "arguments"} or not isinstance(args, dict):
@@ -103,12 +105,15 @@ class Router:
                 return self.status(topic)
             if set(args) == {"id"} and type(args["id"]) is int and 0 < args["id"] < 10**15:
                 return self.status(topic, args["id"])
+        if name == "propose" and topic["name"] == "manager" and set(args) == {"assignments"}:
+            return self.store.draft(topic, sender, args["assignments"])
         raise BridgeError("当前话题不允许该工具或参数无效")
 
     def prepare(self, project, event):
         db, p = self.store, self.profile
         if event.natural:
-            action, arg = "ask", event.command
+            confirm = re.fullmatch(r"确认派单\s*#?([0-9]+)", event.command)
+            action, arg = ("confirm", confirm[1]) if confirm else ("ask", event.command)
         else:
             parts = event.command.split(maxsplit=1)
             action, arg = parts[0], parts[1] if len(parts) > 1 else ""
@@ -137,9 +142,14 @@ class Router:
         if action == "ask" and arg:
             payload = {"name": name, "message": arg}
             if event.natural:
-                payload["tools"] = chat_tools()
+                payload["tools"] = chat_tools(name == "manager")
+                if name == "manager":
+                    payload["workers"] = list(db.workers(project))
         elif name != "manager":
             raise BridgeError("请在 Manager 话题派单、汇总或验收")
+        elif action == "confirm":
+            ids = db.confirm(topic, event.sender, number(arg))
+            return lambda: self.assigned(ids)
         elif action in ("accept", "retry"):
             key = number(arg)
             db.review(project, key, action)
@@ -165,9 +175,9 @@ class Router:
             raise BridgeError(HELP)
         token = str(uuid.uuid4())
         db.claim(topic, token, p.agent.timeout)
-        return lambda: self.topic_turn(topic, token, action, payload)
+        return lambda: self.topic_turn(topic, token, action, payload, event.sender)
 
-    def topic_turn(self, topic, token, action, payload):
+    def topic_turn(self, topic, token, action, payload, sender):
         db = self.store
         try:
             answer = invoke(self.profile.agent, {
@@ -178,7 +188,7 @@ class Router:
                 if answer.tool_call is not None:
                     if "tools" not in payload:
                         raise BridgeError("本轮未开放工具")
-                    return self.apply_tool(topic, answer.tool_call)
+                    return self.apply_tool(topic, sender, answer.tool_call)
                 if action == "plan":
                     ids = db.enqueue(topic["project"], plan_items(answer.text))
         except BridgeError:

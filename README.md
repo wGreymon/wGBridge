@@ -20,9 +20,18 @@ python3 -m wgbridge --config examples/config.example.json doctor
 
 接入代理后，每次在目标群话题内用飞书的提及功能选中机器人，再发送一条消息。可以在多个话题提及同一个机器人。注册时在话题内回复，确保 Bridge 收到了 threadId。
 
+### 用自然语言协作
+
+1. 在管理话题发送 `!wg manager`，在测试话题发送 `!wg worker qa`。每个话题只需绑定一次。
+2. 在管理话题说「请让 qa 检查安装步骤」。支持工具的 Agent 可以提出派单草案。检查 Worker 和任务内容后，在同一话题回复「确认派单 1」，把 1 换成实际草案编号。
+3. 按默认配置，在测试话题发送 `!wg run` 领取任务。执行后直接问「刚才检查了哪些步骤？」即可续接执行时的会话。
+4. 在管理话题问「任务进度怎么样？」。Agent 调用 status 时，系统会返回数据库中的进度。也可用 `!wg status` 直接查询。
+
+只有发起草案的操作者能在原 Manager 话题确认。草案 15 分钟内有效，每人每个管理话题只保留最新一份。确认后才创建任务。重复确认不会再创建一份。草案号与任务号分开编号。显式的 `!wg assign` 和 `!wg plan` 保持直接入队的行为。
+
 ### 话题和会话
 
-已绑定话题内，直接 @ 当前机器人的单条纯文字消息、`!wg ask` 和角色任务复用同一协作会话。仅自然语言入口提供下文列出的工具。首次绑定不会导入绑定前的聊天历史。
+已绑定话题内，直接 @ 当前机器人的单条纯文字消息、`!wg ask` 和角色任务复用同一协作会话。仅自然语言入口提供下文列出的工具。`!wg ask` 可用于只讨论、不创建草案。首次绑定不会导入绑定前的聊天历史。
 
 私聊、未绑定话题、缺少目标提及的普通消息、附件、卡片、合并的普通消息以及其他斜杠命令仍由原聊天入口处理。代理只将当前正文交给协作 Agent，历史引用不会触发指令。协作指令要求单条纯文字消息。
 
@@ -34,6 +43,7 @@ python3 -m wgbridge --config examples/config.example.json doctor
 | 文档话题 | !wg worker docs | 注册文档 Worker |
 | 测试话题 | !wg worker qa | 注册测试 Worker |
 | Manager | !wg assign qa 检查安装步骤 | 给指定 Worker 排队一个任务 |
+| Manager | 确认派单 1 | 确认自己的第 1 号草案，也可用 !wg confirm 1 |
 | Manager | !wg plan 校验发布材料 | 由 Manager 调用 Agent 拆分，校验通过后批量排队 |
 | 任一角色 | !wg run | 领取可执行任务。Manager 领取本项目本 profile 的任务，Worker 只领取自己的任务 |
 | 任一角色 | !wg ask 上次结论的依据是什么 | 在本角色的协作会话中追问 |
@@ -101,7 +111,7 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 
 ### 3. 调度和回传
 
-- 默认 auto_run 为 false。派单只入队，显式 !wg run 后执行。设为 true 后，assign 和 plan 会尝试同步执行本 profile 刚创建的任务。跨 profile 任务仍由目标 profile 领取。
+- 默认 auto_run 为 false。派单只入队，显式 !wg run 后执行。设为 true 后，assign、plan 和确认草案都会尝试同步执行本 profile 刚创建的任务。跨 profile 任务仍由目标 profile 领取。
 - 想持续领取任务时，在目标 profile 的受信任宿主环境中运行 wgbridge work sample --watch，也可去掉 --watch 单次执行。需要由宿主维持进程生命周期。不要从一次性 Agent 对话启动后台进程。单次最多取 16 项，顺序执行，不同进程可并行处理不同话题。
 - 结果写入共享数据库，Manager 通过 status 和 summary 查询。额外跨话题通知默认关闭。在目标话题所属的已绑定环境执行 wgbridge notify 1 --to manager 或 --to worker 仅生成本地预览。核实内容、目标和发送授权后加 --send，才调用 lark-cli 以机器人身份回复注册时的消息。通知最多包含结果前 2500 字符，不会唤醒其他机器人。若锚点消息被删除，在原话题重复绑定相同角色可刷新它。
 
@@ -113,7 +123,7 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 | --- | --- | --- |
 | plan | goal、workers | 字符串形式的 JSON 数组，每项只有 worker、task 两个字段，1 到 16 项 |
 | work | worker、id、attempt、task | 实际结果、验证记录、遗留问题 |
-| ask | name、message，自然语言轮次还含 tools | 当前话题的回答或一次工具请求 |
+| ask | name、message，自然语言轮次还含 tools，Manager 另含 workers | 当前话题的回答或一次工具请求 |
 | summary | tasks | 进展、风险和待验收项 |
 
 ~~~json
@@ -134,7 +144,13 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 {"session":"qa-session-1","tool_call":{"name":"status","arguments":{"id":1}}}
 ~~~
 
+~~~json
+{"session":"manager-session-1","tool_call":{"name":"propose","arguments":{"assignments":[{"worker":"qa","task":"检查安装步骤"}]}}}
+~~~
+
 - status 使用空参数对象查询最近任务，或用正整数 id 查询单项。Worker 仅可见自己的任务。工具结果直接回给用户。
+- propose 限 Manager 使用，接收 1 到 16 项任务。系统校验所有 Worker，草案正文超过 3000 字符时整批拒绝。Agent 无法通过工具确认草案、执行任务、验收或向群内发送通知。
+- 原有 JSON 适配器可以忽略可选的 tools 和 workers，继续返回纯文字。要支持自然语言查进度和提议分工，需要实现相应工具请求。
 
 ## 数据与运行边界
 
