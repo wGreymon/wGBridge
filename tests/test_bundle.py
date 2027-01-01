@@ -16,6 +16,7 @@ class SkillTests(unittest.TestCase):
             with ZipFile(bundle) as archive:
                 self.assertIsNone(archive.testzip())
                 self.assertIn("wgbridge/SKILL.md", archive.namelist())
+                self.assertIn("wgbridge/references/ROADMAP.md", archive.namelist())
                 self.assertFalse(any(n.endswith(("/config.json", ".sqlite3", ".pyc"))
                                      for n in archive.namelist()))
                 archive.extractall(path)

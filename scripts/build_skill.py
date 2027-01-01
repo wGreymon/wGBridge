@@ -10,6 +10,7 @@ def build(destination):
         "SKILL.md": "skills/wgbridge/SKILL.md",
         "agents/openai.yaml": "skills/wgbridge/agents/openai.yaml",
         "references/README.md": "README.md",
+        "references/ROADMAP.md": "ROADMAP.md",
         "references/examples/config.example.json": "examples/config.example.json",
         "references/examples/agent.py": "examples/agent.py",
         "scripts/bin/wgbridge": "bin/wgbridge",
