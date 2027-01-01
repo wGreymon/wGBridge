@@ -38,6 +38,8 @@ python3 -m wgbridge --config examples/config.example.json doctor
 
 私聊、未绑定话题、缺少目标提及的普通消息、附件、卡片、合并的普通消息以及其他斜杠命令仍由原聊天入口处理。代理只将当前正文交给协作 Agent，历史引用不会触发指令。协作指令要求单条纯文字消息。
 
+代理在解析指令前先核对消息来源和群范围。私聊或未配置群中的 `!wg` 也会原样交给普通聊天程序。已配置群中的协作指令仍校验操作者。
+
 ### 指令速查
 
 | 位置 | 指令 | 效果 |
@@ -110,6 +112,17 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 ~~~
 
 已有 profile 可能保存了可执行文件路径。先记录原路径作为 fallback，通过上游支持的配置方式将测试 profile 的 Codex 可执行文件指向 wgbridge-proxy。保持原有工作目录、登录方式、访问控制和 Bridge 注入的环境变量。切回原路径即可退出代理。不要让两份服务同时消费同一应用的消息。
+
+有些宿主查询历史时运行 `app-server --listen stdio://`，不注入 profile 环境。此时为每个 profile 使用独立入口脚本，将非 exec 调用直接交给该 profile 原来的程序。下面的绝对路径需要替换，脚本不改变 Bridge 身份。若宿主为历史查询也提供了绑定环境，代理可直接将该请求透传给 fallback。
+
+~~~sh
+#!/bin/sh
+if [ "$1" != exec ]; then
+    exec /absolute/path/to/original-cli "$@"
+fi
+export WGBRIDGE_CONFIG=/absolute/path/to/pilot.json
+exec /absolute/path/to/bin/wgbridge-proxy "$@"
+~~~
 
 如果宿主已能提供 Bridge 结构化提示词，也可以在受信任的已绑定进程里将单条原始提示词送入 wgbridge ingest 的标准输入，读取标准输出作为回复。不要从用户粘贴的文本、截图、引用或模型生成内容构造授权事件。所有飞书侧命令都依赖当前 profile，禁止手动伪造其他机器人的环境。
 

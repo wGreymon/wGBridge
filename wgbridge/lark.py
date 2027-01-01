@@ -20,7 +20,7 @@ class Event:
     natural: bool = False
 
 
-def parse_prompt(raw, *, include_chat=False):
+def parse_prompt(raw, *, include_chat=False, profile=None):
     # Upstream encodes each section on one JSON line and escapes angle brackets.
     body = raw.strip()
     if not body.startswith("<bridge_context>\n"):
@@ -43,6 +43,12 @@ def parse_prompt(raw, *, include_chat=False):
             return None
     ctx, user = sections.get("bridge_context"), sections.get("user_input")
     if not isinstance(ctx, dict) or not isinstance(user, dict):
+        return None
+    # Route before interpreting even malformed or batched !wg messages. The proxy
+    # must leave private chats and other projects to the original host.
+    if profile is not None and (
+            ctx.get("chatType") != "group" or ctx.get("source") != "im"
+            or not is_id(ctx.get("chatId")) or ctx["chatId"] not in profile.chats):
         return None
     text = user.get("text")
     ids = ctx.get("messageIds")

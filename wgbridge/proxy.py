@@ -1,6 +1,7 @@
 """Optional Codex-protocol shim for lark-channel-bridge."""
 from contextlib import closing
 import os
+import shutil
 import signal
 import sqlite3
 import sys
@@ -25,11 +26,26 @@ def interrupt(signum, frame):
     raise SystemExit(128 + signum)
 
 
+def native(profile, argv):
+    command = profile.fallback
+    binary = shutil.which(command[0])
+    if binary and os.path.samefile(binary, sys.argv[0]):
+        raise BridgeError("普通聊天命令不能再次调用代理")
+    os.execvp(command[0], [*command, *argv])
+
+
 def main():
     argv = sys.argv[1:]
     if argv in (["--version"], ["-V"]):
         print("wgbridge-proxy 0.2.0.dev0")
         return 0
+    if argv == ["app-server", "--listen", "stdio://"]:
+        # The native history protocol is bidirectional. Never buffer its stdin.
+        try:
+            native(current_profile(Config.load(config_path())), argv)
+        except (BridgeError, OSError) as exc:
+            print(f"wGBridge · {exc}", file=sys.stderr)
+            return 1
     if not (argv and argv[0] == "exec" and "--json" in argv and argv[-1] == "-"):
         print("Expected exec ... --json ... -", file=sys.stderr)
         return 2
@@ -39,8 +55,12 @@ def main():
         cfg = Config.load(config_path())
         profile = current_profile(cfg)
         data = sys.stdin.buffer.read()
-        event = parse_prompt(data.decode("utf-8"), include_chat=True)
-        if event and (not event.natural or (event.chat in profile.chats and cfg.db.exists())):
+        try:
+            raw = data.decode("utf-8")
+        except UnicodeDecodeError:
+            raw = ""  # An opaque native input is never an authorized bridge event.
+        event = parse_prompt(raw, include_chat=True, profile=profile)
+        if event and (not event.natural or cfg.db.exists()):
             with closing(Store(cfg.db)) as store:
                 reply = Router(store, profile, cfg.auto_run).handle(event)
             if reply is not None:
@@ -52,7 +72,7 @@ def main():
             stream.seek(0)
             os.dup2(stream.fileno(), 0)
             os.umask(previous_umask)
-            os.execvp(profile.fallback[0], [*profile.fallback, *argv])
+            native(profile, argv)
     except BridgeError as exc:
         emit(f"wGBridge · {exc}")
     except (sqlite3.Error, OSError, UnicodeError):

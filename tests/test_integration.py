@@ -123,6 +123,47 @@ class ProcessTests(unittest.TestCase):
         self.assertIn("已绑定", result[1]["item"]["text"])
         self.assertIn("未获授权", self.proxy(prompt("!wg status", senderId="ou_other")))
 
+    def test_unrelated_chats_pass_through_before_command_validation(self):
+        self.write_cfg()
+        for raw in (prompt("!wg manager", chatType="p2p", threadId=None),
+                    prompt("!wg worker qa", chatId="oc_other"),
+                    prompt("!wg run", source="card"),
+                    prompt("[A]: !wg assign qa x", chatId="oc_other", messageIds=["a", "b"])):
+            self.assertEqual(self.proxy(raw, "resume"), raw)
+        self.assertFalse(self.path.with_suffix(".sqlite3").exists())
+        self.assertIn("请单独发送", self.proxy(prompt("[A]: !wg run", messageIds=["a", "b"])))
+
+    def test_native_history_and_binary_fallback_preserve_host_context(self):
+        self.write_cfg()
+        data = json.loads(self.path.read_text())
+        fixture = """
+import json, os, sys
+print(json.dumps([sys.argv[1:], os.getcwd(), os.umask(0), os.getenv('LARK_CHANNEL_PROFILE')]), flush=True)
+sys.stdout.buffer.write(sys.stdin.buffer.readline())
+"""
+        data["profiles"][self.profile]["fallback"] = [sys.executable, "-c", fixture]
+        self.path.write_text(json.dumps(data))
+        for args in (["app-server", "--listen", "stdio://"],
+                     ["exec", "resume", "--json", "native-session", "-"]):
+            with self.subTest(args=args):
+                raw = b"\xff\x00\r\n"
+                result = subprocess.run([ROOT / "bin/wgbridge-proxy", *args], cwd=self.base,
+                                        env=self.env, umask=0o027, input=raw, capture_output=True,
+                                        check=True, timeout=5)
+                header, body = result.stdout.split(b"\n", 1)
+                self.assertEqual(json.loads(header), [args, str(self.base), 0o027, self.profile])
+                self.assertEqual(body, raw)
+        self.assertFalse(self.path.with_suffix(".sqlite3").exists())
+
+    def test_proxy_rejects_fallback_symlink_to_itself(self):
+        self.write_cfg()
+        alias = self.base / "alias"
+        alias.symlink_to(ROOT / "bin/wgbridge-proxy")
+        data = json.loads(self.path.read_text())
+        data["profiles"][self.profile]["fallback"] = [str(alias)]
+        self.path.write_text(json.dumps(data))
+        self.assertIn("不能再次调用代理", self.proxy("ordinary input"))
+
     def test_proxy_unbound_fallback_and_bound_chat_with_ingest(self):
         self.write_cfg()
         raw = mention("hello", quote="!wg worker qa", messageIds=["om_natural"])
