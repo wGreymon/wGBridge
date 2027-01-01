@@ -7,7 +7,7 @@ import sqlite3
 import sys
 import tempfile
 
-from . import BridgeError
+from . import BridgeError, __version__
 from .adapters import encode
 from .config import Config, config_path
 from .lark import current_profile, parse_prompt
@@ -37,7 +37,7 @@ def native(profile, argv):
 def main():
     argv = sys.argv[1:]
     if argv in (["--version"], ["-V"]):
-        print("wgbridge-proxy 0.2.0.dev0")
+        print(f"wgbridge-proxy {__version__}")
         return 0
     if argv == ["app-server", "--listen", "stdio://"]:
         # The native history protocol is bidirectional. Never buffer its stdin.

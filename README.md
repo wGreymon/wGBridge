@@ -11,17 +11,19 @@
 - [lark-channel-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge) 负责接收飞书消息并调用本地 Agent，接入步骤见[中文指南](https://github.com/zarazhangrui/lark-coding-agent-bridge/blob/main/README.zh.md)。
 - [lark-cli（@larksuite/cli）](https://github.com/larksuite/cli) 用于调用飞书接口、回传任务结果。
 
-## 先跑一个离线项目
+## 安装与离线验证
 
-在本仓库根目录运行以下命令。demo 用临时数据库和模拟 Agent，不读取线上配置，不调用模型，不发送消息。
+在 Linux / WSL 上准备好 curl 和带 SQLite 的 Python 3.10+。安装脚本将 `wgbridge` 和 `wgbridge-proxy` 放到 `~/.local/bin`，无需 sudo，不改动飞书上游服务。
 
 ~~~bash
-python3 -m wgbridge demo
-python3 -m unittest -v
-python3 -m wgbridge --config examples/config.example.json doctor
+curl -fsSL https://raw.githubusercontent.com/wGreymon/wGBridge/main/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+wgbridge demo
 ~~~
 
-示例中机器人 A 在 Manager 话题创建并确认派单草案，在 docs 话题执行第一项。机器人 B 在 qa 话题领取第二项。Manager 能看到两边的结果，逐项验收并汇总。mock 只用固定句式演示工具调用，不测试模型对自由表达的理解。
+如果新终端找不到命令，请将上面的 `export` 行加入 shell 启动文件。更新时重跑 curl 命令。卸载用 `sh ~/.local/lib/wgbridge/install.sh --uninstall`，保留默认配置和数据库。
+
+`wgbridge demo` 用临时数据库和模拟 Agent 演示两个机器人派单、执行和验收。看到两项任务都标记为 `[done]` 即验证通过。演示不读取线上配置，不调用模型，不发送消息。
 
 ## 飞书里的用法
 
@@ -66,41 +68,26 @@ python3 -m wgbridge --config examples/config.example.json doctor
 
 任务编号取自实际回执。状态通常依次为 queued → running → review → done。失败会进入 failed。任务失败、超时或进程中断后，先检查已有产物，再显式 retry 和 run。
 
-## 安装与接入
-
-源码目录下的 bin/wgbridge-proxy 可直接作为 Bridge 的可执行入口。也可在独立虚拟环境安装两个命令。
-
-~~~bash
-python3 -m venv .venv
-.venv/bin/python -m pip install .
-.venv/bin/wgbridge demo
-.venv/bin/wgbridge-proxy --version
-~~~
-
-### 随 Skill 一起分发
-
-运行 python3 scripts/build_skill.py 生成 dist/wgbridge-skill.zip。解压到目标 Agent 的技能目录后，包内的 wgbridge/ 目录包含 [Skill](skills/wgbridge/SKILL.md)、运行代码、接入示例和说明，无需另装 Python 包。可用 python3 wgbridge/scripts/bin/wgbridge demo 自检，用 wgbridge/scripts/bin/wgbridge-proxy 的绝对路径作为上游可执行入口。若解压工具丢失了执行位，在该入口上执行 chmod +x。打包脚本只收录指定源码和文档，配置和数据库留在本机。
-
-装载 Skill 后仍需让已授权的 Bridge 通过代理或 ingest 接入消息。源码版的 skills/wgbridge 目录仅含说明文件。
+## 接入飞书
 
 ### 1. 创建配置
 
 先选一个测试 profile 和测试群。下面的名字和 ID 都是占位符，需要换成相应应用下的实际值。这个示例使用内置模拟器，默认普通聊天交给 codex。
 
 ~~~bash
-python3 -m wgbridge init --profile first --chat oc_example --operator ou_example --project sample
-python3 -m wgbridge doctor
+wgbridge init --profile first --chat oc_example --operator ou_example --project sample
+wgbridge doctor
 ~~~
 
 默认配置文件为 ~/.config/wgbridge/config.json，同目录下的 config.sqlite3 保存状态。可在启动宿主前用 WGBRIDGE_CONFIG 指定另一个绝对文件路径，或为单次 CLI 使用全局选项 --config。init 独占创建，不覆盖已有配置。真实部署和模拟演练使用独立配置文件与数据库。
 
-要用自己的程序，可以直接初始化为 JSON 适配器。下面是另一套独立的演示配置，命令必须放在最后。
+要用自己的程序，可以直接初始化为 JSON 适配器。安装脚本将示例放在 `~/.local/lib/wgbridge/examples/`。下面是另一套独立的演示配置，命令必须放在最后。
 
 ~~~bash
-python3 -m wgbridge --config .wgbridge/custom.json init \
+wgbridge --config .wgbridge/custom.json init \
   --profile first --chat oc_example --operator ou_example --project sample \
-  --adapter json --cwd "$PWD" --command python3 "$PWD/examples/agent.py"
-python3 -m wgbridge --config .wgbridge/custom.json doctor
+  --adapter json --cwd "$PWD" --command python3 "$HOME/.local/lib/wgbridge/examples/agent.py"
+wgbridge --config .wgbridge/custom.json doctor
 ~~~
 
 接入 Codex 时使用 --adapter codex --cwd /absolute/path/to/workspace。默认只读。可通过 --command 指定真实 Codex 兼容程序的绝对路径，普通聊天对应的程序通过 --fallback 指定。两者均应指向实际 Agent，避免代理递归。自定义 JSON 程序的执行权限由宿主控制。
@@ -113,11 +100,11 @@ python3 -m wgbridge --config .wgbridge/custom.json doctor
 
 ~~~bash
 mkdir -p .wgbridge
-cp -n examples/pilot.example.json .wgbridge/pilot.json
+cp -n ~/.local/lib/wgbridge/examples/pilot.example.json .wgbridge/pilot.json
 # 编辑本地副本，核对各应用视角下的 ID 和实际程序路径
-python3 -m wgbridge --config .wgbridge/pilot.json doctor
-python3 -m wgbridge --config .wgbridge/pilot.json register
-python3 -m wgbridge --config .wgbridge/pilot.json register --apply
+wgbridge --config .wgbridge/pilot.json doctor
+wgbridge --config .wgbridge/pilot.json register
+wgbridge --config .wgbridge/pilot.json register --apply
 ~~~
 
 - `register` 在内存中预演，无需连接飞书。加 `--apply` 后才在本地一次性登记整批话题。重复运行保留会话、任务和已刷新的锚点。不会生成聊天消息或启动服务。
@@ -129,8 +116,8 @@ python3 -m wgbridge --config .wgbridge/pilot.json register --apply
 本机验证使用 lark-channel-bridge 0.7.1 的 Codex 调用协议。新建测试 profile 时，可以让上游在初始化时记录代理路径。下面的示例会进入上游 profile 创建流程，按实际部署需要执行。
 
 ~~~bash
-LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
-  lark-channel-bridge profile create first --agent codex
+proxy="$(command -v wgbridge-proxy)" &&
+  LARK_CHANNEL_CODEX_BIN="$proxy" lark-channel-bridge profile create first --agent codex
 ~~~
 
 已有 profile 可能保存了可执行文件路径。先记录原路径作为 fallback，通过上游支持的配置方式将测试 profile 的 Codex 可执行文件指向 wgbridge-proxy。保持原有工作目录、登录方式、访问控制和 Bridge 注入的环境变量。切回原路径即可退出代理。不要让两份服务同时消费同一应用的消息。
@@ -199,3 +186,7 @@ exec /absolute/path/to/bin/wgbridge-proxy "$@"
 - 同一 profile 同一群的相同消息 ID 命中持久化回执。进程异常退出后，超过 Agent 超时加 30 秒的运行锁会在下一条指令或领取时清理。中断的 Worker 任务标记失败，不自动重放。Agent 对外部系统已经产生的副作用无法由 SQLite 撤销。
 - 数据库以明文保存角色、任务、结果、回执和会话 ID。只放在可信本地目录中，不提交到 Git。配置中不放飞书密钥。应只运行可信 Agent，外部程序会继承宿主环境。
 - 当前支持同机调度。尚未提供分布式队列、MCP 服务或原生 Claude / Gemini 适配器。可以通过 JSON 包装程序或兼容 Codex 协议的 CLI 扩展。
+
+## 开发与测试
+
+在仓库根目录运行 `python3 -m unittest -v` 执行测试，或运行 `python3 -m wgbridge demo` 验证源码。开发 [Skill](skills/wgbridge/SKILL.md) 时，用 `python3 scripts/build_skill.py` 生成 `dist/wgbridge-skill.zip`。

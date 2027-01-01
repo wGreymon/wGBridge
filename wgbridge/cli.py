@@ -9,7 +9,7 @@ import sqlite3
 import sys
 import time
 
-from . import BridgeError
+from . import BridgeError, __version__
 from .config import Config, config_path
 from .demo import demo
 from .lark import current_profile, notify, parse_prompt
@@ -20,6 +20,7 @@ from .store import Store
 
 def parser():
     cli = argparse.ArgumentParser(prog="wgbridge", description="飞书话题协作调度器")
+    cli.add_argument("-V", "--version", action="version", version=f"%(prog)s {__version__}")
     cli.add_argument("--config", type=Path, default=config_path())
     sub = cli.add_subparsers(required=True, dest="cmd")
     sub.add_parser("demo", help="运行隔离的双 profile 模拟项目")
