@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from scripts.build_skill import build
+from scripts.build_skill import ROOT, build
 
 
 class SkillTests(unittest.TestCase):
@@ -17,7 +17,8 @@ class SkillTests(unittest.TestCase):
                 self.assertIsNone(archive.testzip())
                 self.assertIn("wgbridge/SKILL.md", archive.namelist())
                 self.assertIn("wgbridge/references/ROADMAP.md", archive.namelist())
-                self.assertIn("wgbridge/references/THIRD_PARTY_NOTICES.md", archive.namelist())
+                for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                    self.assertEqual(archive.read("wgbridge/references/" + name), (ROOT / name).read_bytes())
                 self.assertIn("wgbridge/scripts/wgbridge/channel/host.cjs", archive.namelist())
                 self.assertIn("wgbridge/scripts/wgbridge/channel/package-lock.json", archive.namelist())
                 self.assertIn("wgbridge/references/examples/pilot.example.json", archive.namelist())

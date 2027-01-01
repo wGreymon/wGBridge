@@ -27,7 +27,9 @@ wgbridge start
 
 ## 上游与许可
 
-一体模式直接使用飞书 Channel SDK，接入设计参考 [lark-channel-bridge](https://github.com/zarazhangrui/lark-coding-agent-bridge)。兼容模式由上游接收消息，可通过 [lark-cli](https://github.com/larksuite/cli) 回传结果。见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
+wGBridge 采用 [MIT 许可证](LICENSE)。第三方组件沿用各自的许可证，详见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
+
+一体模式直接使用飞书 Channel SDK，接入设计参考 [lark-channel-bridge 0.7.1](https://github.com/zarazhangrui/lark-coding-agent-bridge)。兼容模式由上游接收消息，可通过 [lark-cli](https://github.com/larksuite/cli) 回传结果。
 
 ## 兼容模式 · 飞书里的用法
 

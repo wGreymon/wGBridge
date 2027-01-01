@@ -9,6 +9,7 @@ def build(destination):
     files = {
         "SKILL.md": "skills/wgbridge/SKILL.md",
         "agents/openai.yaml": "skills/wgbridge/agents/openai.yaml",
+        "references/LICENSE": "LICENSE",
         "references/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
         "references/README.md": "README.md",
         "references/ROADMAP.md": "ROADMAP.md",

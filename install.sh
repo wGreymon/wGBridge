@@ -41,6 +41,7 @@ files = [
     "install.sh",
     *(f"bin/{name}" for name in commands),
     *(f"wgbridge/{name}.py" for name in modules),
+    "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "wgbridge/channel/host.cjs",
     "wgbridge/channel/package.json",

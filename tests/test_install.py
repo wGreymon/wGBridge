@@ -39,8 +39,8 @@ class InstallTests(unittest.TestCase):
         archive = self.home / "source.tar.gz"
         with tarfile.open(archive, "w:gz") as tar:
             for pattern in ("install.sh", "bin/wgbridge", "bin/wgbridge-proxy", "wgbridge/*.py",
-                            "THIRD_PARTY_NOTICES.md", "wgbridge/channel/*.json", "wgbridge/channel/host.cjs",
-                            "examples/agent.py", "examples/*.example.json"):
+                            "LICENSE", "THIRD_PARTY_NOTICES.md", "wgbridge/channel/*.json",
+                            "wgbridge/channel/host.cjs", "examples/agent.py", "examples/*.example.json"):
                 for path in ROOT.glob(pattern):
                     tar.add(path, "wGBridge-main/" + path.relative_to(ROOT).as_posix())
             for extra in (".wgbridge/config.json", "examples/config.json", "wgbridge/local.py",
@@ -120,7 +120,8 @@ cp source.tar.gz "$2"
         self.assertEqual({p.name for p in (target / "examples").iterdir()},
                          {"agent.py", "config.example.json", "pilot.example.json"})
         self.assertIn("start", self.invoke(self.bin / "wgbridge", "start", "--help"))
-        self.assertTrue((target / "THIRD_PARTY_NOTICES.md").is_file())
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            self.assertEqual((target / name).read_bytes(), (ROOT / name).read_bytes())
         self.assertEqual({p.name for p in (target / "wgbridge/channel").iterdir()},
                          {"host.cjs", "package.json", "package-lock.json"})
         self.assertFalse((target / ".wgbridge").exists())

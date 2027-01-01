@@ -1,6 +1,7 @@
 {
   "name": "wgbridge-channel",
   "private": true,
+  "license": "MIT",
   "engines": { "node": ">=22.12" },
   "dependencies": {
     "@larksuite/channel": "0.6.1",
