@@ -55,6 +55,8 @@ class Router:
     def handle(self, event):
         p, db = self.profile, self.store
         project = p.chats.get(event.chat)
+        if p.topics is not None and not p.accepts(event.chat, event.thread):
+            return None
         if event.natural and (not project or not db.topic(p.name, event.chat, event.thread)):
             return None  # No collaboration session here. The host owns ordinary chat.
         if not project or event.sender not in p.operators:
@@ -102,7 +104,9 @@ class Router:
         rows = self.store.worker_counts(topic["project"])
         lines = [f"本项目已绑定 {len(rows)} 个 Worker 话题，仅显示登记信息和任务统计。"]
         for r in rows:
-            lines.append(f'{r["name"]}（{r["profile"]}） · 排队 {r["queued"]} · 执行中 {r["running"]}'
+            title = self.store.directory.get((topic["project"], r["name"]), {}).get("title")
+            label = f' · {title}' if title else ""
+            lines.append(f'{r["name"]}（{r["profile"]}）{label} · 排队 {r["queued"]} · 执行中 {r["running"]}'
                          f' · 待验收 {r["review"]} · 已完成 {r["done"]} · 失败 {r["failed"]}')
         return "\n".join(lines)
 
@@ -138,7 +142,7 @@ class Router:
             if action == "worker" and (not valid_name(arg) or arg.lower() == "manager"):
                 raise BridgeError("请指定 1–48 位的 Worker 名字，manager 为保留名")
             name = arg or "manager"
-            db.bind(p, event, project, name)
+            db.bind(p, event.chat, event.thread, event.message, name)
             return f"已绑定 {project} / {name}"
 
         topic = db.topic(p.name, event.chat, event.thread)
@@ -188,6 +192,8 @@ class Router:
             payload = {"tasks": tasks}
         else:
             raise BridgeError(HELP)
+        if "workers" in payload and db.directory:
+            payload["worker_topics"] = {w: db.directory[project, w] for w in payload["workers"]}
         token = str(uuid.uuid4())
         db.claim(topic, token, p.agent.timeout)
         return lambda: self.topic_turn(topic, token, action, payload, event.sender)
@@ -221,11 +227,15 @@ class Router:
             self.run_list(ids)
         lines = []
         for key in ids:
-            job = self.store.one("""SELECT t.*,p.name AS worker,p.profile FROM tasks t
+            job = self.store.one("""SELECT t.*,p.name AS worker,p.profile,p.project FROM tasks t
                                     JOIN topics p ON p.id=t.topic WHERE t.id=?""", key)
             line = display(job)
             if job["state"] == "queued":
-                where = "对应 Worker 话题" if job["profile"] != self.profile.name else "本话题"
+                where = "本话题"
+                if job["profile"] != self.profile.name:
+                    title = self.store.directory.get((job["project"], job["worker"]), {}).get("title")
+                    where = f'「{title}」话题' if title else "对应 Worker 话题"
+                    where += f'提及机器人（{job["profile"]}）并'
                 line += f"（在{where}发送 !wg run）"
             lines.append(line)
         return "\n".join(lines)

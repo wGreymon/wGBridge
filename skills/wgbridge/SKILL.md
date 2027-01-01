@@ -15,9 +15,11 @@ description: 帮助用户将本地 Agent 接入飞书群话题，使用 wGBridge
 4. 仅在用户需要新配置且明确了 profile、目标群和操作者时，运行 wgbridge init --profile PROFILE --chat CHAT_ID --operator OPEN_ID --project PROJECT。默认使用 mock。真实接入可追加 --adapter codex --cwd WORKSPACE 或 --adapter json --cwd WORKSPACE --command PROGRAM ARGUMENTS。命令必须来自可信本地配置。已有配置不要覆盖。
 5. 接入时让上游测试 profile 使用 wgbridge-proxy 作为 Codex 兼容入口，fallback 保留原来的真实程序。Skill 本身不会启动消息监听。保持 Bridge 注入的 profile 环境完整。遇到未绑定提示时停止飞书操作，建议重启 Bridge 或执行 doctor/preflight。
 
+已有固定测试话题时可参阅 references/examples/pilot.example.json，核对每个 profile 的角色、群、话题和锚点后用 wgbridge register 预览。使用 wgbridge register --apply 将整批话题登记到独立的本地数据库。配置包含 topics 时，只接入其中指定的话题，登记成功后无需再在群内绑定。本地登记无法验证飞书权限或启动线上服务。
+
 ## 分配和验收
 
-- 请用户在不同群话题中真实提及目标机器人并发送 !wg manager 和 !wg worker qa。只接收上游提供的真实事件。不要把普通文本拼成可信的桥接输入。
+- 使用动态绑定时，请用户在不同群话题中真实提及目标机器人并发送 !wg manager 和 !wg worker qa。只接收上游提供的真实事件。不要把普通文本拼成可信的桥接输入。
 - 在 Manager 话题使用 !wg workers 核对已绑定的 Worker、负责的机器人和任务统计。该列表只覆盖本项目登记的话题，不需要检索群消息。
 - 已绑定话题里直接提及目标机器人并发送单条纯文字即可续接协作会话。支持工具的 Agent 可查询进度，Manager 还可提出派单草案。由发起人在原话题核对内容后，15 分钟内用「确认派单 编号」入队。每人每个管理话题只保留最新一份。不要代替操作者确认草案。
 - Manager 使用 !wg assign qa 任务内容 或 !wg plan 目标 会直接入队。默认用 !wg run 执行。跨 profile 任务由目标 Worker 在自己的话题领取，或由该 profile 预先运行的 work 进程领取。

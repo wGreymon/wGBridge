@@ -102,6 +102,23 @@ python3 -m wgbridge --config .wgbridge/custom.json doctor
 
 [双 profile 配置](examples/config.example.json) 展示了如何注册更多机器人。每个 profile 指定操作者 open_id 列表、群 ID 到项目名的映射、Agent 名和普通聊天命令。同一项目的多个 profile 需要共享同一个配置文件和本地 SQLite 数据库，各自使用自己视角下的群 ID 与操作者 ID。只有确实需要共享任务的群才能映射到同一项目名。不同项目请使用不同名字。
 
+#### 可选 · 只启用指定话题
+
+已有测试群可以用[固定话题示例](examples/pilot.example.json)提前登记角色。示例由 first 负责 Manager 和 docs，second 负责 qa。复制到独立文件后，替换示例 ID、Agent 和普通聊天命令。每个话题填写所属 profile、群 chat、话题 thread、角色注册名 name 和回传锚点 anchor。锚点用该话题内的消息 ID，建议选根消息。可选的 title 用于显示话题标题，最长 80 个字符，飞书改名后需要同步更新配置。
+
+~~~bash
+mkdir -p .wgbridge
+cp -n examples/pilot.example.json .wgbridge/pilot.json
+# 编辑本地副本，核对各应用视角下的 ID 和实际程序路径
+python3 -m wgbridge --config .wgbridge/pilot.json doctor
+python3 -m wgbridge --config .wgbridge/pilot.json register
+python3 -m wgbridge --config .wgbridge/pilot.json register --apply
+~~~
+
+- `register` 在内存中预演，无需连接飞书。加 `--apply` 后才在本地一次性登记整批话题。重复运行保留会话、任务和已刷新的锚点。不会生成聊天消息或启动服务。
+- 配置含顶层 `topics` 时，所有 profile 只在列出的话题接收协作消息，其他话题连同 `!wg` 指令一起透传。登记后可直接在 Manager 话题查 `!wg workers`。缺少登记或已有角色与配置冲突时，系统拒绝处理协作任务。新增话题后重新登记，移除或改绑话题请使用独立配置和状态库。
+- 省略顶层 `topics` 时保留原来的群内动态绑定方式。切勿将模拟数据库接到真实群。预演只能校验本地配置和登记冲突，仍需在实际群中验证机器人身份、话题和权限。
+
 ### 2. 指定入口
 
 本机验证使用 lark-channel-bridge 0.7.1 的 Codex 调用协议。新建测试 profile 时，可以让上游在初始化时记录代理路径。下面的示例会进入上游 profile 创建流程，按实际部署需要执行。
@@ -166,7 +183,7 @@ exec /absolute/path/to/bin/wgbridge-proxy "$@"
 ~~~
 
 - status 使用空参数对象查询最近任务，或用正整数 id 查询单项。Worker 仅可见自己的任务。工具结果直接回给用户。
-- workers 限 Manager 使用，参数为空对象。返回本项目已绑定的 Worker 及任务统计，范围与 `!wg workers` 相同。请求中的 workers 字段仍是可派单的名称列表。
+- workers 限 Manager 使用，参数为空对象。返回本项目已绑定的 Worker 及任务统计，范围与 `!wg workers` 相同。请求中的 workers 字段仍是可派单的名称列表。固定话题模式还会给 Manager 的自然语言和 plan 请求附加 worker_topics，按注册名提供 profile 和 title，方便根据话题标题派单。
 - propose 限 Manager 使用，接收 1 到 16 项任务。系统校验所有 Worker，草案正文超过 3000 字符时整批拒绝。Agent 无法通过工具确认草案、执行任务、验收或向群内发送通知。
 - 原有 JSON 适配器可以忽略可选的 tools 和 workers，继续返回纯文字。要支持自然语言查进度和提议分工，需要实现相应工具请求。
 

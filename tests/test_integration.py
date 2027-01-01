@@ -133,6 +133,39 @@ class ProcessTests(unittest.TestCase):
         self.assertFalse(self.path.with_suffix(".sqlite3").exists())
         self.assertIn("请单独发送", self.proxy(prompt("[A]: !wg run", messageIds=["a", "b"])))
 
+    def test_fixed_topics_preview_apply_and_restrict_proxy(self):
+        self.write_cfg()
+        data = json.loads(self.path.read_text())
+        data["topics"] = [
+            {"profile": self.profile, "chat": "oc_demo", "thread": "omt_demo",
+             "name": "manager", "anchor": "om_lead"},
+            {"profile": self.profile, "chat": "oc_demo", "thread": "omt_qa",
+             "name": "qa", "anchor": "om_qa", "title": "验收组"},
+        ]
+        self.path.write_text(json.dumps(data))
+        preview = self.cli("register")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn("仅预览", preview.stdout)
+        self.assertNotIn("om_lead", preview.stdout)
+        for raw in (prompt("!wg manager", threadId="omt_other"),
+                    mention("hello", threadId="omt_other"), prompt("!wg manager", threadId=None)):
+            self.assertEqual(self.proxy(raw), raw)
+        db = self.path.with_suffix(".sqlite3")
+        self.assertFalse(db.exists())
+        self.assertIn("尚未登记", self.proxy(mention("hello")))
+        self.assertIn("已登记固定话题", self.cli("register", "--apply").stdout)
+        self.assertEqual(db.stat().st_mode & 0o077, 0)
+        self.assertIn("验收组", self.proxy(prompt("!wg workers")))
+        self.assertIn("未获授权", self.proxy(prompt("!wg workers", senderId="ou_other")))
+        before = db.read_bytes()
+        self.assertIn("验收组", self.cli("register").stdout)
+        self.assertEqual(db.read_bytes(), before)
+        data["topics"].pop()
+        self.path.write_text(json.dumps(data))
+        self.assertIn("固定列表不符", self.cli("register").stderr)
+        self.assertIn("固定列表不符", self.cli("register", "--apply").stderr)
+        self.assertIn("固定列表不符", self.proxy(prompt("!wg workers")))
+
     def test_native_history_and_binary_fallback_preserve_host_context(self):
         self.write_cfg()
         data = json.loads(self.path.read_text())

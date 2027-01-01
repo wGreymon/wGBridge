@@ -46,12 +46,24 @@ class Agent:
 
 
 @dataclass(frozen=True)
+class Binding:
+    name: str
+    anchor: str
+    title: str
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     operators: tuple
     chats: dict
     agent: Agent
     fallback: tuple
+    topics: dict | None = None
+
+    def accepts(self, chat, thread):
+        return (is_id(chat) and chat in self.chats and
+                (self.topics is None or (is_id(thread) and (chat, thread) in self.topics)))
 
 
 class Config:
@@ -80,6 +92,7 @@ class Config:
             base = (path.parent / Path(cwd).expanduser()).resolve()
             agents[name] = Agent(name, kind, command, base, timeout, sandbox)
         self.profiles = {}
+        self.fixed_topics = "topics" in data
         for name, item in data["profiles"].items():
             if not valid_name(name) or not isinstance(item, dict):
                 raise BridgeError("profile 配置无效")
@@ -92,7 +105,35 @@ class Config:
             if not valid_name(key) or key not in agents:
                 raise BridgeError("profile 引用了未知 Agent")
             fallback = check_command(item.get("fallback", ["codex"]))
-            self.profiles[name] = Profile(name, tuple(ops), chats, agents[key], fallback)
+            self.profiles[name] = Profile(name, tuple(ops), chats, agents[key], fallback,
+                                          {} if self.fixed_topics else None)
+        if self.fixed_topics:
+            self.load_topics(data["topics"])
+
+    def load_topics(self, topics):
+        if not isinstance(topics, list) or not topics:
+            raise BridgeError("topics 需要非空的话题列表")
+        roles, anchors = set(), set()
+        for item in topics:
+            if not isinstance(item, dict) or set(item) - {"profile", "chat", "thread", "name", "anchor", "title"}:
+                raise BridgeError("话题配置字段无效")
+            profile, chat, thread = item.get("profile"), item.get("chat"), item.get("thread")
+            name, anchor, title = item.get("name"), item.get("anchor"), item.get("title", "")
+            if not (valid_name(profile) and is_id(chat)
+                    and is_id(thread) and thread.startswith("omt_") and len(thread) > 4
+                    and is_id(anchor) and anchor.startswith("om_") and len(anchor) > 3 and valid_name(name)
+                    and (name == "manager" or name.lower() != "manager")
+                    and isinstance(title, str) and len(title) <= 80 and title.isprintable()):
+                raise BridgeError("请检查话题的 profile、群、话题 ID、角色名、锚点和标题")
+            p = self.profile(profile)
+            if chat not in p.chats:
+                raise BridgeError("话题所属群未在该 profile 注册")
+            role = (p.chats[chat], name)
+            if (chat, thread) in p.topics or role in roles or (profile, anchor) in anchors:
+                raise BridgeError("话题路由、项目角色或锚点重复")
+            roles.add(role)
+            anchors.add((profile, anchor))
+            p.topics[chat, thread] = Binding(name, anchor, title.strip())
 
     def profile(self, name):
         if name not in self.profiles:

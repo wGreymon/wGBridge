@@ -33,6 +33,8 @@ def parser():
     init.add_argument("--fallback", default="codex", help="普通聊天使用的 Codex 兼容可执行文件")
     init.add_argument("--command", nargs=argparse.REMAINDER, help="适配器启动命令及参数，放在最后")
     sub.add_parser("doctor", help="本地检查配置、命令和目录")
+    register = sub.add_parser("register", help="预览固定话题登记，不访问飞书")
+    register.add_argument("--apply", action="store_true", help="将所有固定话题一起登记到本地数据库")
     sub.add_parser("ingest", help="从标准输入处理当前 profile 的一条指令或已绑定话题消息")
     work = sub.add_parser("work", help="在已绑定的当前 profile 内消费任务")
     work.add_argument("project")
@@ -86,6 +88,22 @@ def doctor(cfg):
     return 0 if ok else 1
 
 
+def register_topics(cfg, apply):
+    if not cfg.fixed_topics:
+        raise BridgeError("请先在配置的 topics 中列出需要登记的话题")
+    # Exercise the same constraints on a private copy for previews, without
+    # creating or migrating the live database.
+    with closing(Store(cfg.db if apply else ":memory:")) as store:
+        if not apply and cfg.db.exists():
+            with closing(sqlite3.connect(cfg.db.as_uri() + "?mode=ro", uri=True)) as source:
+                source.backup(store.db)
+        store.configure_topics(cfg, register=True)
+        print("已登记固定话题" if apply else "仅预览，未写入数据库")
+        for (project, name), item in sorted(store.directory.items()):
+            title = item["title"]
+            print(f'{project} / {name} · {item["profile"]}' + (f" · {title}" if title else ""))
+
+
 def main():
     args = parser().parse_args()
     os.umask(0o077)
@@ -101,11 +119,15 @@ def main():
         cfg = Config.load(path)
         if args.cmd == "doctor":
             return doctor(cfg)
+        if args.cmd == "register":
+            register_topics(cfg, args.apply)
+            return 0
         profile = current_profile(cfg)
         with closing(Store(cfg.db)) as store:
+            store.configure_topics(cfg)
             router = Router(store, profile, cfg.auto_run)
             if args.cmd == "ingest":
-                event = parse_prompt(sys.stdin.read(), include_chat=True)
+                event = parse_prompt(sys.stdin.read(), include_chat=True, profile=profile)
                 reply = router.handle(event) if event else None
                 if reply is None:
                     raise BridgeError("消息未匹配协作指令或已绑定话题")

@@ -60,8 +60,9 @@ def main():
         except UnicodeDecodeError:
             raw = ""  # An opaque native input is never an authorized bridge event.
         event = parse_prompt(raw, include_chat=True, profile=profile)
-        if event and (not event.natural or cfg.db.exists()):
+        if event and (cfg.fixed_topics or not event.natural or cfg.db.exists()):
             with closing(Store(cfg.db)) as store:
+                store.configure_topics(cfg)
                 reply = Router(store, profile, cfg.auto_run).handle(event)
             if reply is not None:
                 emit(reply)

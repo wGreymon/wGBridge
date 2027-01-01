@@ -12,6 +12,7 @@ def build(destination):
         "references/README.md": "README.md",
         "references/ROADMAP.md": "ROADMAP.md",
         "references/examples/config.example.json": "examples/config.example.json",
+        "references/examples/pilot.example.json": "examples/pilot.example.json",
         "references/examples/agent.py": "examples/agent.py",
         "scripts/bin/wgbridge": "bin/wgbridge",
         "scripts/bin/wgbridge-proxy": "bin/wgbridge-proxy",

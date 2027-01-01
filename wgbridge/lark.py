@@ -48,7 +48,7 @@ def parse_prompt(raw, *, include_chat=False, profile=None):
     # must leave private chats and other projects to the original host.
     if profile is not None and (
             ctx.get("chatType") != "group" or ctx.get("source") != "im"
-            or not is_id(ctx.get("chatId")) or ctx["chatId"] not in profile.chats):
+            or not profile.accepts(ctx.get("chatId"), ctx.get("threadId"))):
         return None
     text = user.get("text")
     ids = ctx.get("messageIds")

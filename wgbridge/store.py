@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS attempts (
 
 class Store:
     def __init__(self, path):
+        self.directory = {}
         self.db = sqlite3.connect(path, timeout=10, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -76,20 +77,44 @@ class Store:
                     self.finish(job, "failed", "执行中断或超时，请核对产物后重试")
                 self.query("UPDATE topics SET token=NULL,expires=NULL WHERE id=?", row["id"])
 
-    def bind(self, profile, event, project, name):
-        route = (profile.name, event.chat, event.thread)
+    def configure_topics(self, cfg, *, register=False):
+        """Check the full roster before using a fixed project, including remote workers."""
+        if not cfg.fixed_topics:
+            return
+        directory = {}
+        with self.write():
+            existing = set()
+            for row in self.query("SELECT * FROM topics"):
+                self.check(row, cfg.profile(row["profile"]))
+                existing.add((row["profile"], row["chat"], row["thread"]))
+            for p in cfg.profiles.values():
+                for (chat, thread), binding in p.topics.items():
+                    if (p.name, chat, thread) not in existing:
+                        if not register:
+                            raise BridgeError("固定话题尚未登记，请运行 wgbridge register --apply")
+                        self.bind(p, chat, thread, binding.anchor, binding.name)
+                    directory[p.chats[chat], binding.name] = {"profile": p.name, "title": binding.title}
+        self.directory = directory
+
+    def bind(self, profile, chat, thread, anchor, name):
+        if not profile.accepts(chat, thread):
+            raise BridgeError("当前话题未在配置中启用")
+        if profile.topics is not None and profile.topics[chat, thread].name != name:
+            raise BridgeError("当前话题的角色由配置指定")
+        project = profile.chats[chat]
+        route = (profile.name, chat, thread)
         current = self.topic(*route)
         if current:
             if current["project"] != project or current["name"] != name:
                 raise BridgeError("此话题已绑定其他角色或项目")
             self.check(current, profile)
-            self.query("UPDATE topics SET anchor=? WHERE id=?", event.message, current["id"])
+            self.query("UPDATE topics SET anchor=? WHERE id=?", anchor, current["id"])
             return
         if self.one("SELECT id FROM topics WHERE project=? AND name=?", project, name):
             raise BridgeError("该项目的角色名已被另一个话题使用")
         self.query("""INSERT INTO topics(project,name,profile,chat,thread,anchor,fingerprint)
                       VALUES(?,?,?,?,?,?,?)""",
-                   project, name, *route, event.message, profile.agent.fingerprint)
+                   project, name, *route, anchor, profile.agent.fingerprint)
 
     def topic(self, profile, chat, thread):
         return self.one("SELECT * FROM topics WHERE profile=? AND chat=? AND thread=?",
@@ -97,6 +122,10 @@ class Store:
 
     @staticmethod
     def check(topic, profile):
+        route = (topic["chat"], topic["thread"])
+        if profile.topics is not None and (
+                route not in profile.topics or profile.topics[route].name != topic["name"]):
+            raise BridgeError("已有话题与固定列表不符，请核对配置或使用独立数据库")
         if (topic["profile"] != profile.name or profile.chats.get(topic["chat"]) != topic["project"]
                 or topic["fingerprint"] != profile.agent.fingerprint):
             raise BridgeError("话题绑定与当前 profile、项目或 Agent 配置不符")

@@ -73,6 +73,8 @@ def prompt(req):
         "work": "你是独立 Worker。完成所分配的任务，报告结果、验证和未完成项。不要自行对外发送消息或继续派单。",
     }
     instruction = instructions[req["action"]]
+    if "worker_topics" in req:
+        instruction += "worker_topics 提供话题标题与机器人对应关系，派单请用对应的 Worker 注册名。"
     if req["action"] == "ask":
         instruction += "只能依据本话题和系统提供的协作信息回答，不要检索其他话题的聊天记录。"
         if "workers" in req.get("tools", {}):

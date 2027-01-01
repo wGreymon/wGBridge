@@ -1,0 +1,21 @@
+{
+  "auto_run": false,
+  "agents": {
+    "sim": {"type": "mock"}
+  },
+  "profiles": {
+    "first": {
+      "agent": "sim", "fallback": ["codex"],
+      "operators": ["ou_first"], "chats": {"oc_first": "pilot"}
+    },
+    "second": {
+      "agent": "sim", "fallback": ["codex"],
+      "operators": ["ou_second"], "chats": {"oc_second": "pilot"}
+    }
+  },
+  "topics": [
+    {"profile": "first", "chat": "oc_first", "thread": "omt_lead", "anchor": "om_lead", "name": "manager", "title": "项目统筹"},
+    {"profile": "first", "chat": "oc_first", "thread": "omt_docs", "anchor": "om_docs", "name": "docs", "title": "文档检查"},
+    {"profile": "second", "chat": "oc_second", "thread": "omt_qa", "anchor": "om_qa", "name": "qa", "title": "安装测试"}
+  ]
+}
