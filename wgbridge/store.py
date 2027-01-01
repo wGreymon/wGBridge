@@ -105,6 +105,19 @@ class Store:
         return {r["name"]: r["id"] for r in self.query(
             "SELECT * FROM topics WHERE project=? AND name<>'manager' ORDER BY name", project)}
 
+    def worker_counts(self, project):
+        # Count the entire queue, including idle workers, independently of the status page.
+        return self.query("""
+            SELECT p.name, p.profile,
+                   COUNT(CASE WHEN t.state='queued' THEN 1 END) AS queued,
+                   COUNT(CASE WHEN t.state='running' THEN 1 END) AS running,
+                   COUNT(CASE WHEN t.state='review' THEN 1 END) AS review,
+                   COUNT(CASE WHEN t.state='done' THEN 1 END) AS done,
+                   COUNT(CASE WHEN t.state='failed' THEN 1 END) AS failed
+            FROM topics p LEFT JOIN tasks t ON t.topic=p.id
+            WHERE p.project=? AND p.name<>'manager'
+            GROUP BY p.id ORDER BY p.name""", project).fetchall()
+
     def validated(self, project, assignments):
         if not isinstance(assignments, list) or not 1 <= len(assignments) <= 16:
             raise BridgeError("每次需要分配 1–16 个任务")

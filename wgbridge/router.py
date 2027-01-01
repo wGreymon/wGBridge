@@ -11,6 +11,7 @@ HELP = """每个话题先选一个角色
 !wg manager
 !wg worker 名字
 Manager 可用
+!wg workers
 !wg assign 名字 任务
 确认派单 草案编号
 !wg plan 目标
@@ -95,6 +96,16 @@ class Router:
             return f"Worker · {roster}\n{listing}"
         return listing
 
+    def workers(self, topic):
+        if topic["name"] != "manager":
+            raise BridgeError("请在 Manager 话题查询 Worker")
+        rows = self.store.worker_counts(topic["project"])
+        lines = [f"本项目已绑定 {len(rows)} 个 Worker 话题，仅显示登记信息和任务统计。"]
+        for r in rows:
+            lines.append(f'{r["name"]}（{r["profile"]}） · 排队 {r["queued"]} · 执行中 {r["running"]}'
+                         f' · 待验收 {r["review"]} · 已完成 {r["done"]} · 失败 {r["failed"]}')
+        return "\n".join(lines)
+
     def apply_tool(self, topic, sender, call):
         # Project, role, actor and destination always come from the authenticated turn.
         name, args = call.get("name"), call.get("arguments")
@@ -105,6 +116,8 @@ class Router:
                 return self.status(topic)
             if set(args) == {"id"} and type(args["id"]) is int and 0 < args["id"] < 10**15:
                 return self.status(topic, args["id"])
+        if name == "workers" and not args:
+            return self.workers(topic)
         if name == "propose" and topic["name"] == "manager" and set(args) == {"assignments"}:
             return self.store.draft(topic, sender, args["assignments"])
         raise BridgeError("当前话题不允许该工具或参数无效")
@@ -135,6 +148,8 @@ class Router:
         name = topic["name"]
         if action == "status":
             return self.status(topic, number(arg) if arg else None)
+        if action == "workers" and not arg:
+            return self.workers(topic)
         if action == "run" and not arg:
             queued = db.jobs(project, name, queued_for=p.name, limit=16)
             ids = [j["id"] for j in queued]

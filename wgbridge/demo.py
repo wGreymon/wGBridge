@@ -21,6 +21,7 @@ def demo():
             ("A", "lead", "!wg manager"),
             ("A", "docs", "!wg worker docs"),
             ("B", "qa", "!wg worker qa"),
+            ("A", "lead", "你可以看到其他的话题吧"),
             ("A", "lead", "请让 docs 检查发布说明"),
             ("A", "lead", "确认派单 1"),
             ("A", "lead", "!wg assign qa 验证安装步骤"),

@@ -25,6 +25,7 @@ python3 -m wgbridge --config examples/config.example.json doctor
 ### 用自然语言协作
 
 1. 在管理话题发送 `!wg manager`，在测试话题发送 `!wg worker qa`。每个话题只需绑定一次。
+   在管理话题问「你可以看到其他的话题吧」或发送 `!wg workers`，可以核对已登记的 Worker、负责的机器人和任务统计。查询只使用本地登记和任务数据，无需读取飞书历史。
 2. 在管理话题说「请让 qa 检查安装步骤」。支持工具的 Agent 可以提出派单草案。检查 Worker 和任务内容后，在同一话题回复「确认派单 1」，把 1 换成实际草案编号。
 3. 按默认配置，在测试话题发送 `!wg run` 领取任务。执行后直接问「刚才检查了哪些步骤？」即可续接执行时的会话。
 4. 在管理话题问「任务进度怎么样？」。Agent 调用 status 时，系统会返回数据库中的进度。也可用 `!wg status` 直接查询。
@@ -44,6 +45,7 @@ python3 -m wgbridge --config examples/config.example.json doctor
 | 统筹话题 | !wg manager | 设为项目唯一 Manager |
 | 文档话题 | !wg worker docs | 注册文档 Worker |
 | 测试话题 | !wg worker qa | 注册测试 Worker |
+| Manager | !wg workers | 按 Worker 列出机器人 profile 和所有任务的状态计数，包含暂无任务的 Worker |
 | Manager | !wg assign qa 检查安装步骤 | 给指定 Worker 排队一个任务 |
 | Manager | 确认派单 1 | 确认自己的第 1 号草案，也可用 !wg confirm 1 |
 | Manager | !wg plan 校验发布材料 | 由 Manager 调用 Agent 拆分，校验通过后批量排队 |
@@ -151,6 +153,7 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 ~~~
 
 - status 使用空参数对象查询最近任务，或用正整数 id 查询单项。Worker 仅可见自己的任务。工具结果直接回给用户。
+- workers 限 Manager 使用，参数为空对象。返回本项目已绑定的 Worker 及任务统计，范围与 `!wg workers` 相同。请求中的 workers 字段仍是可派单的名称列表。
 - propose 限 Manager 使用，接收 1 到 16 项任务。系统校验所有 Worker，草案正文超过 3000 字符时整批拒绝。Agent 无法通过工具确认草案、执行任务、验收或向群内发送通知。
 - 原有 JSON 适配器可以忽略可选的 tools 和 workers，继续返回纯文字。要支持自然语言查进度和提议分工，需要实现相应工具请求。
 

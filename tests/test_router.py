@@ -104,6 +104,34 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.send("status", thread="dev"), answer)
         self.assertIn("other", self.send("任务进度怎么样？", natural=True))
 
+    def test_worker_directory_includes_idle_and_remote_workers_and_all_tasks(self):
+        self.send("worker qa", thread="remote", profile="B")
+        self.send("worker private", chat="oc_2", thread="other")
+        self.send("assign dev hidden", auto=True)
+        self.send("accept 1")
+        self.send("assign dev hidden", auto=True)
+        with patch("wgbridge.router.invoke", side_effect=BridgeError("failed")):
+            self.send("assign dev hidden", auto=True)
+        for _ in range(18):
+            self.send("assign dev hidden")
+        self.db.query("UPDATE tasks SET state='running' WHERE id=4")
+        listing = self.send("workers")
+        self.assertIn("已绑定 2 个 Worker", listing)
+        self.assertIn("dev（A） · 排队 17 · 执行中 1 · 待验收 1 · 已完成 1 · 失败 1", listing)
+        self.assertIn("qa（B） · 排队 0", listing)
+        for value in ("hidden", "private", "oc_1", self.db.topic("A", "oc_1", "dev")["session"]):
+            self.assertNotIn(value, listing)
+        self.assertEqual(self.send("你可以看到其他的话题吧", natural=True), listing)
+        self.assertRaises(BridgeError, self.send, "workers", thread="dev")
+        self.assertRaises(BridgeError, self.send, "workers", sender="other")
+        self.send("manager", chat="oc_2")
+        self.assertNotIn("dev（A）", self.send("workers", chat="oc_2"))
+
+    def test_empty_worker_directory_and_ask_without_tools(self):
+        self.send("manager", chat="oc_2")
+        self.assertIn("已绑定 0 个 Worker", self.send("workers", chat="oc_2"))
+        self.assertIn("模拟对话", self.send("ask 你可以看到其他的话题吧"))
+
     def test_confirmation_is_scoped_and_idempotent(self):
         self.cfg.profiles["A"] = replace(self.profile, operators=("owner", "peer"))
         draft = self.send("请让 dev 修改文档", natural=True, auto=True)
@@ -135,6 +163,8 @@ class RoutingTests(unittest.TestCase):
         assignments = [{"worker": "dev", "task": "x"}]
         for thread, tool, args in (
                 ("dev", "propose", {"assignments": assignments}),
+                ("dev", "workers", {}),
+                ("lead", "workers", {"project": "other"}),
                 ("lead", "assign", {"assignments": assignments}),
                 ("lead", "propose", {"assignments": assignments, "sender": "peer"}),
                 ("lead", "propose", {"assignments": assignments + [{"worker": "bad", "task": "err"}]}),

@@ -18,6 +18,7 @@ description: 帮助用户将本地 Agent 接入飞书群话题，使用 wGBridge
 ## 分配和验收
 
 - 请用户在不同群话题中真实提及目标机器人并发送 !wg manager 和 !wg worker qa。只接收上游提供的真实事件。不要把普通文本拼成可信的桥接输入。
+- 在 Manager 话题使用 !wg workers 核对已绑定的 Worker、负责的机器人和任务统计。该列表只覆盖本项目登记的话题，不需要检索群消息。
 - 已绑定话题里直接提及目标机器人并发送单条纯文字即可续接协作会话。支持工具的 Agent 可查询进度，Manager 还可提出派单草案。由发起人在原话题核对内容后，15 分钟内用「确认派单 编号」入队。每人每个管理话题只保留最新一份。不要代替操作者确认草案。
 - Manager 使用 !wg assign qa 任务内容 或 !wg plan 目标 会直接入队。默认用 !wg run 执行。跨 profile 任务由目标 Worker 在自己的话题领取，或由该 profile 预先运行的 work 进程领取。
 - 通过 !wg status 编号 检查结果，用 !wg ask 问题 可在同一会话中只对话。Manager 用 !wg summary 汇总。核对验收依据后再执行 !wg accept 编号。失败时先检查已有产物，确认重复执行安全后使用 !wg retry 编号 和 !wg run。
