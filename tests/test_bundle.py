@@ -32,4 +32,7 @@ class SkillTests(unittest.TestCase):
                                       timeout=10, check=True).stdout
 
             self.assertIn("wgbridge-proxy", run("wgbridge-proxy", "--version"))
-            self.assertEqual(run("wgbridge", "demo").count("[done]"), 2)
+            demo = run("wgbridge", "demo")
+            self.assertIn("确认派单 1", demo)
+            self.assertIn("模拟对话 · qa", demo)
+            self.assertEqual(demo.count("[done]"), 2)

@@ -14,7 +14,7 @@ python3 -m unittest -v
 python3 -m wgbridge --config examples/config.example.json doctor
 ~~~
 
-示例中机器人 A 在 Manager 话题拆分目标，在 docs 话题执行第一项。机器人 B 在 qa 话题领取第二项。Manager 能看到两边的结果，逐项验收并汇总。demo 的模拟结果仅用于验证数据流。
+示例中机器人 A 在 Manager 话题创建并确认派单草案，在 docs 话题执行第一项。机器人 B 在 qa 话题领取第二项。Manager 能看到两边的结果，逐项验收并汇总。mock 只用固定句式演示工具调用，不测试模型对自由表达的理解。
 
 ## 飞书里的用法
 
