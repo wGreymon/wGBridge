@@ -28,7 +28,7 @@ def interrupt(signum, frame):
 def main():
     argv = sys.argv[1:]
     if argv in (["--version"], ["-V"]):
-        print("wgbridge-proxy 0.1.0")
+        print("wgbridge-proxy 0.2.0.dev0")
         return 0
     if not (argv and argv[0] == "exec" and "--json" in argv and argv[-1] == "-"):
         print("Expected exec ... --json ... -", file=sys.stderr)
