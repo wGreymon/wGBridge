@@ -89,8 +89,20 @@ class RoutingTests(unittest.TestCase):
             req = adapter.call_args.args[1]
             self.assertEqual(req["session"], session)
             self.assertEqual(req["action"], "ask")
+            self.assertEqual(set(req["tools"]), {"status"})
+            self.assertNotIn("workers", req)
         self.assertEqual(len(self.db.jobs("red")), 1)
         self.assertEqual(self.job()["state"], "review")
+
+    def test_worker_read_tool_obeys_role_filter(self):
+        self.send("worker qa", thread="qa")
+        self.send("assign dev own")
+        self.send("assign qa other")
+        answer = self.send("任务进度怎么样？", thread="dev", natural=True)
+        self.assertIn("own", answer)
+        self.assertNotIn("other", answer)
+        self.assertEqual(self.send("status", thread="dev"), answer)
+        self.assertIn("other", self.send("任务进度怎么样？", natural=True))
 
     def test_group_and_sender_isolation(self):
         self.send("assign dev 仅红组", auto=True)

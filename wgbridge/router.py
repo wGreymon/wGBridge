@@ -3,7 +3,7 @@ import json
 import uuid
 
 from . import BridgeError
-from .adapters import invoke
+from .adapters import chat_tools, invoke
 from .config import valid_name
 
 HELP = """每个话题先选一个角色
@@ -84,6 +84,27 @@ class Router:
         self.store.query("UPDATE receipts SET reply=? WHERE profile=? AND chat=? AND message=?",
                          reply, *key)
 
+    def status(self, topic, key=None):
+        project, name = topic["project"], topic["name"]
+        rows = self.store.jobs(project, name, key, limit=15)
+        listing = "\n".join(display(r, key is not None) for r in rows) or "暂无匹配任务"
+        if name == "manager" and key is None:
+            roster = ", ".join(self.store.workers(project)) or "尚未注册"
+            return f"Worker · {roster}\n{listing}"
+        return listing
+
+    def apply_tool(self, topic, call):
+        # Project, role, actor and destination always come from the authenticated turn.
+        name, args = call.get("name"), call.get("arguments")
+        if set(call) != {"name", "arguments"} or not isinstance(args, dict):
+            raise BridgeError("工具请求格式无效")
+        if name == "status":
+            if not args:
+                return self.status(topic)
+            if set(args) == {"id"} and type(args["id"]) is int and 0 < args["id"] < 10**15:
+                return self.status(topic, args["id"])
+        raise BridgeError("当前话题不允许该工具或参数无效")
+
     def prepare(self, project, event):
         db, p = self.store, self.profile
         if event.natural:
@@ -108,17 +129,15 @@ class Router:
         db.check(topic, p)
         name = topic["name"]
         if action == "status":
-            rows = db.jobs(project, name, number(arg) if arg else None, limit=15)
-            listing = "\n".join(display(r, bool(arg)) for r in rows) or "暂无匹配任务"
-            if name == "manager" and not arg:
-                listing = "Worker · " + (", ".join(db.workers(project)) or "尚未注册") + "\n" + listing
-            return listing
+            return self.status(topic, number(arg) if arg else None)
         if action == "run" and not arg:
             queued = db.jobs(project, name, queued_for=p.name, limit=16)
             ids = [j["id"] for j in queued]
             return lambda: self.run_list(ids)
         if action == "ask" and arg:
             payload = {"name": name, "message": arg}
+            if event.natural:
+                payload["tools"] = chat_tools()
         elif name != "manager":
             raise BridgeError("请在 Manager 话题派单、汇总或验收")
         elif action in ("accept", "retry"):
@@ -156,6 +175,10 @@ class Router:
             })
             with db.write():
                 db.release(topic, token, answer.session)
+                if answer.tool_call is not None:
+                    if "tools" not in payload:
+                        raise BridgeError("本轮未开放工具")
+                    return self.apply_tool(topic, answer.tool_call)
                 if action == "plan":
                     ids = db.enqueue(topic["project"], plan_items(answer.text))
         except BridgeError:

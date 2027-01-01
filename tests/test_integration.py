@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from wgbridge import BridgeError
-from wgbridge.adapters import invoke
+from wgbridge.adapters import chat_tools, invoke
 from wgbridge.config import Agent, Config
 from wgbridge.lark import parse_prompt
 
@@ -138,6 +138,18 @@ class ProcessTests(unittest.TestCase):
                                 input=mention("你好", messageIds=["om_ingest"]), cwd=ROOT,
                                 text=True, capture_output=True, check=True)
         self.assertIn("示例收到提问 你好", result.stdout)
+
+    def test_codex_structured_reply_only_on_tool_enabled_turns(self):
+        call = {"name": "status", "arguments": {"id": 1}}
+        text = json.dumps({"tool_call": call})
+        lines = [{"type": "thread.started", "thread_id": "s"},
+                 {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
+                 {"type": "turn.completed"}]
+        outputs = "\n".join(map(json.dumps, lines))
+        agent = replace(self.agent, kind="codex", command=(sys.executable, "-c", f"print({outputs!r})"))
+        self.assertEqual(invoke(agent, self.request).text, text)
+        req = dict(self.request, action="ask", message="progress", tools=chat_tools())
+        self.assertEqual(invoke(agent, req).tool_call, call)
 
     def test_json_agent_full_cycle_across_cli_processes(self):
         self.write_cfg()

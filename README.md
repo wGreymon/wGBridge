@@ -22,7 +22,7 @@ python3 -m wgbridge --config examples/config.example.json doctor
 
 ### 话题和会话
 
-已绑定话题内，直接 @ 当前机器人的单条纯文字消息、`!wg ask` 和角色任务复用同一协作会话。首次绑定不会导入绑定前的聊天历史。
+已绑定话题内，直接 @ 当前机器人的单条纯文字消息、`!wg ask` 和角色任务复用同一协作会话。仅自然语言入口提供下文列出的工具。首次绑定不会导入绑定前的聊天历史。
 
 私聊、未绑定话题、缺少目标提及的普通消息、附件、卡片、合并的普通消息以及其他斜杠命令仍由原聊天入口处理。代理只将当前正文交给协作 Agent，历史引用不会触发指令。协作指令要求单条纯文字消息。
 
@@ -113,7 +113,7 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 | --- | --- | --- |
 | plan | goal、workers | 字符串形式的 JSON 数组，每项只有 worker、task 两个字段，1 到 16 项 |
 | work | worker、id、attempt、task | 实际结果、验证记录、遗留问题 |
-| ask | name、message | 当前话题的回答 |
+| ask | name、message，自然语言轮次还含 tools | 当前话题的回答或一次工具请求 |
 | summary | tasks | 进展、风险和待验收项 |
 
 ~~~json
@@ -125,6 +125,16 @@ LARK_CHANNEL_CODEX_BIN="$PWD/bin/wgbridge-proxy" \
 ~~~
 
 真实适配器负责存储和恢复对话内容。会话 ID 需稳定，在同一 profile 下各话题之间不能复用。每个话题一次只能有一个在执行的协作会话。JSON 程序退出非零、超时、响应无效或会话 ID 变化均按失败处理。Codex 适配器使用 exec / resume 和 JSONL 终止事件。
+
+### 可选的工具调用
+
+只有请求中含有 tools 时，Agent 才能选择其中一个工具。JSON 适配器可继续返回 session 和 text，也可按下面任一示例返回 session 和 tool_call。Codex 协议适配器从最终回复读取仅含 tool_call 的完整 JSON 对象，会话 ID 取自线程事件。没有额外的 MCP 服务。
+
+~~~json
+{"session":"qa-session-1","tool_call":{"name":"status","arguments":{"id":1}}}
+~~~
+
+- status 使用空参数对象查询最近任务，或用正整数 id 查询单项。Worker 仅可见自己的任务。工具结果直接回给用户。
 
 ## 数据与运行边界
 
