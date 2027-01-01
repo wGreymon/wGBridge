@@ -39,17 +39,20 @@ def main():
         cfg = Config.load(config_path())
         profile = current_profile(cfg)
         data = sys.stdin.buffer.read()
-        event = parse_prompt(data.decode("utf-8"))
-        if event is None:
-            # On exec the real CLI gets original argv, stdin bytes, cwd and profile.
-            with tempfile.TemporaryFile() as stream:
-                stream.write(data)
-                stream.seek(0)
-                os.dup2(stream.fileno(), 0)
-                os.umask(previous_umask)
-                os.execvp(profile.fallback[0], [*profile.fallback, *argv])
-        with closing(Store(cfg.db)) as store:
-            emit(Router(store, profile, cfg.auto_run).handle(event))
+        event = parse_prompt(data.decode("utf-8"), include_chat=True)
+        if event and (not event.natural or (event.chat in profile.chats and cfg.db.exists())):
+            with closing(Store(cfg.db)) as store:
+                reply = Router(store, profile, cfg.auto_run).handle(event)
+            if reply is not None:
+                emit(reply)
+                return 0
+        # On exec the real CLI gets original argv, stdin bytes, cwd and profile.
+        with tempfile.TemporaryFile() as stream:
+            stream.write(data)
+            stream.seek(0)
+            os.dup2(stream.fileno(), 0)
+            os.umask(previous_umask)
+            os.execvp(profile.fallback[0], [*profile.fallback, *argv])
     except BridgeError as exc:
         emit(f"wGBridge · {exc}")
     except (sqlite3.Error, OSError, UnicodeError):

@@ -17,11 +17,14 @@ class Event:
     message: str
     sender: str
     command: str
+    natural: bool = False
 
 
-def parse_prompt(raw):
+def parse_prompt(raw, *, include_chat=False):
     # Upstream encodes each section on one JSON line and escapes angle brackets.
-    body = raw.rsplit("\n## user_message\n", 1)[-1].strip()
+    body = raw.strip()
+    if not body.startswith("<bridge_context>\n"):
+        body = raw.partition("\n## user_message\n")[2].strip()
     if not body.startswith("<bridge_context>\n"):
         return None
     lines = body.split("\n\n")
@@ -46,17 +49,36 @@ def parse_prompt(raw):
     if (isinstance(ids, list) and len(ids) > 1 and isinstance(text, str)
             and re.search(r"(?m)^\[.+?\]:\s*!wg(?:\s|$)", text)):
         raise BridgeError("请单独发送一条纯文字协作指令")
-    if not isinstance(text, str) or not re.match(r"^!wg(?:\s|$)", text.strip()):
+    if not isinstance(text, str) or not text.strip():
         return None
+    text = text.strip()
+    explicit = bool(re.match(r"^!wg(?:\s|$)", text))
+    if not explicit:
+        if not include_chat or text.startswith(("/", "!")) or sections.get("interactive_cards"):
+            return None
+        # The upstream normalizer strips the bot name from text, but keeps the mention.
+        mentions = ctx.get("mentions")
+        bot = ctx.get("botOpenId")
+        if not (is_id(bot) and isinstance(mentions, list) and any(
+                isinstance(m, dict) and m.get("openId") == bot for m in mentions)):
+            return None
     if (ctx.get("source") != "im" or ctx.get("chatType") != "group"
             or ctx.get("senderType") != "user"):
+        if not explicit:
+            return None
         raise BridgeError("仅接受群话题中由用户发起的协作指令")
     if not isinstance(ids, list) or len(ids) != 1 or user.get("attachments"):
+        if not explicit:
+            return None
         raise BridgeError("请单独发送一条纯文字协作指令")
     route = (ctx.get("chatId"), ctx.get("threadId"), ids[0], ctx.get("senderId"))
     if not all(map(is_id, route)):
+        if not explicit:
+            return None
         raise BridgeError("缺少群、话题、消息或操作者 ID，请在话题内操作")
-    return Event(*route, text.strip()[3:].strip() or "help")
+    if explicit:
+        return Event(*route, text[3:].strip() or "help")
+    return Event(*route, text, natural=True)
 
 
 def current_profile(cfg):

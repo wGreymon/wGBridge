@@ -33,7 +33,7 @@ def parser():
     init.add_argument("--fallback", default="codex", help="普通聊天使用的 Codex 兼容可执行文件")
     init.add_argument("--command", nargs=argparse.REMAINDER, help="适配器启动命令及参数，放在最后")
     sub.add_parser("doctor", help="本地检查配置、命令和目录")
-    sub.add_parser("ingest", help="从标准输入处理当前 profile 的一条桥接指令")
+    sub.add_parser("ingest", help="从标准输入处理当前 profile 的一条指令或已绑定话题消息")
     work = sub.add_parser("work", help="在已绑定的当前 profile 内消费任务")
     work.add_argument("project")
     work.add_argument("--watch", action="store_true", help="前台持续轮询")
@@ -105,10 +105,11 @@ def main():
         with closing(Store(cfg.db)) as store:
             router = Router(store, profile, cfg.auto_run)
             if args.cmd == "ingest":
-                event = parse_prompt(sys.stdin.read())
-                if not event:
-                    raise BridgeError("未识别出 !wg 指令")
-                print(router.handle(event))
+                event = parse_prompt(sys.stdin.read(), include_chat=True)
+                reply = router.handle(event) if event else None
+                if reply is None:
+                    raise BridgeError("消息未匹配协作指令或已绑定话题")
+                print(reply)
             elif args.cmd == "work":
                 while True:
                     result = router.work(args.project)

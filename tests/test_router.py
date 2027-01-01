@@ -35,8 +35,8 @@ class RoutingTests(unittest.TestCase):
         self.send("worker dev", thread="dev")
 
     def send(self, command, thread="lead", profile="A", chat="oc_1", sender="owner",
-             mid=None, auto=False):
-        e = Event(chat, thread, mid or f"om_{next(self.ids)}", sender, command)
+             mid=None, auto=False, natural=False):
+        e = Event(chat, thread, mid or f"om_{next(self.ids)}", sender, command, natural)
         return Router(self.db, self.cfg.profile(profile), auto).handle(e)
 
     def job(self, key=1):
@@ -78,6 +78,17 @@ class RoutingTests(unittest.TestCase):
         with patch("wgbridge.router.invoke", return_value=Reply(session, "result")) as adapter:
             self.assertEqual(self.send("ask 说明结果", thread="dev"), "result")
             self.assertEqual(adapter.call_args.args[1]["session"], session)
+        self.assertEqual(len(self.db.jobs("red")), 1)
+        self.assertEqual(self.job()["state"], "review")
+
+    def test_natural_worker_reuses_session_and_cannot_run_commands(self):
+        self.send("assign dev test", auto=True)
+        session = self.db.topic("A", "oc_1", "dev")["session"]
+        with patch("wgbridge.router.invoke", return_value=Reply(session, "ok")) as adapter:
+            self.send("assign dev ignored", thread="dev", natural=True)
+            req = adapter.call_args.args[1]
+            self.assertEqual(req["session"], session)
+            self.assertEqual(req["action"], "ask")
         self.assertEqual(len(self.db.jobs("red")), 1)
         self.assertEqual(self.job()["state"], "review")
 

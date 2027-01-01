@@ -16,6 +16,7 @@ Manager 可用
 !wg accept 编号
 !wg retry 编号
 两种角色均可用
+在已绑定话题中 @ 机器人后直接提问
 !wg ask 问题
 !wg run
 !wg status [编号]"""
@@ -51,6 +52,8 @@ class Router:
     def handle(self, event):
         p, db = self.profile, self.store
         project = p.chats.get(event.chat)
+        if event.natural and (not project or not db.topic(p.name, event.chat, event.thread)):
+            return None  # No collaboration session here. The host owns ordinary chat.
         if not project or event.sender not in p.operators:
             raise BridgeError("当前群或操作者未获授权")
         db.expire()
@@ -83,8 +86,11 @@ class Router:
 
     def prepare(self, project, event):
         db, p = self.store, self.profile
-        parts = event.command.split(maxsplit=1)
-        action, arg = parts[0], parts[1] if len(parts) > 1 else ""
+        if event.natural:
+            action, arg = "ask", event.command
+        else:
+            parts = event.command.split(maxsplit=1)
+            action, arg = parts[0], parts[1] if len(parts) > 1 else ""
         if action == "help":
             return HELP
         if action in ("manager", "worker"):

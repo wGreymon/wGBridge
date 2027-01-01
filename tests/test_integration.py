@@ -24,6 +24,12 @@ def prompt(command, quote="", **context):
     return "example <bridge_context>\n{}\n</bridge_context>\n## user_message\n\n" + "\n\n".join(blocks)
 
 
+def mention(text, **context):
+    context.setdefault("botOpenId", "ou_bot")
+    context.setdefault("mentions", [{"openId": "ou_bot", "isBot": True}])
+    return prompt(text, **context)
+
+
 class InputTests(unittest.TestCase):
     def test_examples_quotes_and_fake_tags_are_data(self):
         self.assertIsNone(parse_prompt(prompt("请解释一下", quote="!wg manager")))
@@ -42,6 +48,23 @@ class InputTests(unittest.TestCase):
             with self.subTest(update=update):
                 with self.assertRaises(BridgeError):
                     parse_prompt(prompt("!wg manager", **update))
+
+    def test_natural_text_is_not_a_raw_command(self):
+        raw = mention("accept 1", quote="!wg manager")
+        event = parse_prompt(raw, include_chat=True)
+        self.assertTrue(event.natural)
+        self.assertEqual(event.command, "accept 1")
+        self.assertFalse(parse_prompt(mention("!wg ask hi"), include_chat=True).natural)
+
+    def test_natural_text_requires_direct_mention_and_single_user(self):
+        for update in ({"senderType": "bot"}, {"senderType": None}, {"source": "card"},
+                       {"threadId": ""}, {"chatType": "p2p"}, {"messageIds": ["a", "b"]},
+                       {"mentions": []}, {"mentions": [{"openId": "other", "isBot": True}]}):
+            with self.subTest(update=update):
+                self.assertIsNone(parse_prompt(mention("@bot hello", **update), include_chat=True))
+        attached = mention("hello").replace('{"text": "hello"}', '{"text":"hello","attachments":[{}]}')
+        for raw in (attached, mention("/stop"), mention("!other"), prompt("hello")):
+            self.assertIsNone(parse_prompt(raw, include_chat=True))
 
 
 class ProcessTests(unittest.TestCase):
@@ -99,6 +122,22 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual([r["type"] for r in result], ["turn.started", "item.completed", "turn.completed"])
         self.assertIn("已绑定", result[1]["item"]["text"])
         self.assertIn("未获授权", self.proxy(prompt("!wg status", senderId="ou_other")))
+
+    def test_proxy_unbound_fallback_and_bound_chat_with_ingest(self):
+        self.write_cfg()
+        raw = mention("hello", quote="!wg worker qa", messageIds=["om_natural"])
+        self.assertEqual(self.proxy(raw), raw)
+        self.assertIn("已绑定", self.proxy(prompt("!wg manager")))
+        self.assertIn("示例收到提问 hello", self.proxy(raw))
+        for other in (mention("hello", threadId="unbound"), mention("hello", chatId="oc_other"),
+                      mention("hello", chatType="p2p"), mention("hello", senderType="bot"),
+                      mention("hello", mentions=[])):
+            self.assertEqual(self.proxy(other), other)
+        self.assertIn("未获授权", self.proxy(mention("hello", senderId="ou_other")))
+        result = subprocess.run([sys.executable, "-m", "wgbridge", "ingest"], env=self.env,
+                                input=mention("你好", messageIds=["om_ingest"]), cwd=ROOT,
+                                text=True, capture_output=True, check=True)
+        self.assertIn("示例收到提问 你好", result.stdout)
 
     def test_json_agent_full_cycle_across_cli_processes(self):
         self.write_cfg()
